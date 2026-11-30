@@ -1,0 +1,37 @@
+# j-task
+
+A small CLI-first, agent-friendly ticket tracker that spans all your projects.
+Tickets (features, bugs, other) have a description, priority, subtasks and
+linked PRs (including stacked PRs). The intended flow: you file a rough request,
+an agent researches and writes it up with subtasks, then other agents are told
+"check ticket api-12, you are working on subtask 2". `j-task guide` is the
+agent-facing manual.
+
+## Install
+
+    make install     # ~/.local/bin/j-task (+ `jt` symlink)
+    j-task project add api ~/Projects/api
+
+## Architecture
+
+Front ends are thin; every data operation goes through one service so a web UI
+can be added without touching storage or CLI code.
+
+    cmd/j-task          CLI: arg parsing + rendering only
+    internal/service    all ticket/project operations and validation
+    internal/store      files on disk (+ git commits), file locking
+    internal/model      plain types with json/yaml tags
+
+Storage is `~/.j-task` (override with `$J_TASK_HOME`): `projects.yaml` and
+`tickets/<project>/<id>.md` (YAML frontmatter + markdown description). It is a
+git repo; each change is committed (disable with `J_TASK_NO_GIT=1`).
+
+A web UI would be a new `cmd/j-task-web` (or `j-task serve`) that calls
+`service.Service` and serves JSON/HTML; the model types already have json tags.
+
+## Not done yet
+
+- web UI / `serve`
+- syncing PR state from `gh`
+- ticket deletion, subtask edit/reorder/remove, comments
+- `show` accepting a subtask id
