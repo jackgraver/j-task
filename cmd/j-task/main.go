@@ -15,6 +15,9 @@ import (
 	"j-task/internal/store"
 )
 
+// version is stamped at build time (-X main.version=<commit>).
+var version = "dev"
+
 const usage = `j-task - tickets across all your projects (CLI + agent focused)
 
 Usage: j-task <command> [args]
@@ -49,6 +52,10 @@ type app struct {
 func run(args []string, in io.Reader, out io.Writer) error {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
 		fmt.Fprint(out, usage)
+		return nil
+	}
+	if args[0] == "version" {
+		fmt.Fprintln(out, version)
 		return nil
 	}
 	if args[0] == "guide" {

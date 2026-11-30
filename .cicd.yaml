@@ -1,0 +1,22 @@
+# j-task builds and installs itself locally: check, build the binary stamped
+# with the commit (plus a `jt` copy), and have the local j-cicd-agent install
+# both into ~/.local/bin. Needs a j-task entry in ~/.config/j-cicd-agent.yaml.
+name: j-task
+branch: main
+steps:
+  - name: fmt
+    run: 'out=$(gofmt -l .); [ -z "$out" ] || { echo "not gofmt-formatted:"; echo "$out"; exit 1; }'
+  - name: vet
+    run: go vet ./...
+  - name: test
+    run: go test ./...
+  - name: build
+    run: go build -trimpath -ldflags "-X main.version=$J_CICD_REVISION" -o dist/j-task ./cmd/j-task && cp dist/j-task dist/jt
+artifacts:
+  - name: j-task
+    path: dist/j-task
+  - name: jt
+    path: dist/jt
+deploy:
+  local: true
+  command: J_CICD_AGENT_CONFIG=$HOME/.config/j-cicd-agent.yaml j-cicd-agent
