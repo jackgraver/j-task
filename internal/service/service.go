@@ -174,6 +174,12 @@ func titleFrom(request string) string {
 	return line
 }
 
+// DeleteTicket permanently removes a ticket (recoverable only from the store's
+// git history). Prefer setting status to cancelled unless deletion is wanted.
+func (s *Service) DeleteTicket(id string) error {
+	return s.Store.WithLock("delete "+id, func() error { return s.Store.DeleteTicket(id) })
+}
+
 func (s *Service) GetTicket(id string) (*model.Ticket, error) { return s.Store.GetTicket(id) }
 
 type Filter struct {
@@ -319,6 +325,25 @@ func (s *Service) SetSubtaskNotes(id string, n int, notes string) (*model.Ticket
 		}
 		st.Notes = notes
 		return nil
+	})
+}
+
+// RemoveSubtask deletes a subtask. Other subtasks keep their numbers; PRs that
+// pointed at it stay linked to the ticket but lose their subtask.
+func (s *Service) RemoveSubtask(id string, n int) (*model.Ticket, error) {
+	return s.Update(id, "remove subtask from", func(t *model.Ticket) error {
+		for i := range t.Subtasks {
+			if t.Subtasks[i].N == n {
+				t.Subtasks = append(t.Subtasks[:i], t.Subtasks[i+1:]...)
+				for j := range t.PRs {
+					if t.PRs[j].Subtask == n {
+						t.PRs[j].Subtask = 0
+					}
+				}
+				return nil
+			}
+		}
+		return fmt.Errorf("%s has no subtask %d", id, n)
 	})
 }
 

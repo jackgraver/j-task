@@ -105,3 +105,32 @@ func TestListFilterAndSort(t *testing.T) {
 		t.Fatalf("want 3 with AllStates, got %d", len(ts))
 	}
 }
+
+func TestDeleteTicketAndSubtask(t *testing.T) {
+	s := newSvc(t)
+	s.CreateTicket(CreateInput{Project: "api", Title: "x"})
+	s.AddSubtask("api-1", "a")
+	s.AddSubtask("api-1", "b")
+	s.AddPR("api-1", model.PR{URL: "u1", Subtask: 1})
+	tk, err := s.RemoveSubtask("api-1", 1)
+	if err != nil || len(tk.Subtasks) != 1 || tk.Subtasks[0].N != 2 || tk.PRs[0].Subtask != 0 {
+		t.Fatalf("remove subtask: %v %+v", err, tk)
+	}
+	if _, err := s.RemoveSubtask("api-1", 1); err == nil {
+		t.Fatal("expected error removing missing subtask")
+	}
+	if err := s.DeleteTicket("api-1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.GetTicket("api-1"); err == nil {
+		t.Fatal("ticket should be gone")
+	}
+	if err := s.DeleteTicket("api-1"); err == nil {
+		t.Fatal("expected error deleting missing ticket")
+	}
+	// the next number is max+1, so deleting the highest ticket frees its number
+	n, _ := s.CreateTicket(CreateInput{Project: "api", Title: "y"})
+	if n.ID != "api-1" {
+		t.Fatalf("got %s", n.ID)
+	}
+}

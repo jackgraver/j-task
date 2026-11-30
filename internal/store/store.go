@@ -224,6 +224,19 @@ func (s *Store) SaveTicket(t *model.Ticket) error {
 	return writeAtomic(p, b)
 }
 
+// DeleteTicket removes a ticket file. Call within WithLock.
+func (s *Store) DeleteTicket(id string) error {
+	project, _, err := model.ParseID(id)
+	if err != nil {
+		return err
+	}
+	err = os.Remove(s.ticketPath(project, id))
+	if os.IsNotExist(err) {
+		return fmt.Errorf("ticket %s: %w", id, ErrNotFound)
+	}
+	return err
+}
+
 func numOf(id string) int {
 	i := strings.LastIndex(id, "-")
 	n, _ := strconv.Atoi(id[i+1:])

@@ -265,10 +265,23 @@ func (a *app) status(args []string) error {
 	return nil
 }
 
+// ---- rm ----
+
+func (a *app) rm(args []string) error {
+	if len(args) != 1 {
+		return errors.New("usage: j-task rm <id>  (permanent; consider `j-task status <id> cancelled`)")
+	}
+	if err := a.svc.DeleteTicket(args[0]); err != nil {
+		return err
+	}
+	fmt.Fprintf(a.out, "deleted %s\n", args[0])
+	return nil
+}
+
 // ---- sub ----
 
 func (a *app) sub(args []string) error {
-	const usage = "usage: j-task sub add <id> <title> | start|done|todo <id.n> | note <id.n> <text>"
+	const usage = "usage: j-task sub add <id> <title> | start|done|todo|rm <id.n> | note <id.n> <text>"
 	if len(args) < 2 {
 		return errors.New(usage)
 	}
@@ -299,6 +312,8 @@ func (a *app) sub(args []string) error {
 		t, err = a.svc.SetSubtaskStatus(id, n, model.SubtaskDone)
 	case "todo":
 		t, err = a.svc.SetSubtaskStatus(id, n, model.SubtaskTodo)
+	case "rm":
+		t, err = a.svc.RemoveSubtask(id, n)
 	case "note":
 		if len(rest) < 2 {
 			return errors.New(usage)

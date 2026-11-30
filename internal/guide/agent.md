@@ -21,6 +21,8 @@ matches this version. Prefer asking the tool over trusting remembered details:
   See "Working a subtask".
 - Found a bug or follow-up while working: file it with `j-task new`, don't
   silently fix unrelated things.
+- Delete only when the user asks: `j-task rm <id>` (permanent) or `j-task sub rm <id.n>`.
+  To drop work that is no longer wanted, prefer `j-task status <id> cancelled`.
 - Never edit files under `~/.j-task` by hand; use the CLI.
 
 ## Model
@@ -91,8 +93,8 @@ request. Use `--title` for a better one.
 
 ## Commands
 
-- `ls`, `show`, `new`, `edit`, `status`: tickets (see above; `--json` on `ls`/`show`).
-- `sub add|start|done|todo|note`: subtasks.
+- `ls`, `show`, `new`, `edit`, `status`, `rm`: tickets (see above; `--json` on `ls`/`show`).
+- `sub add|start|done|todo|note|rm`: subtasks.
 - `pr add|state|rm`: pull requests and stacks.
 - `project add|ls|rm`: registered repos.
 - `version`: the commit this binary was built from.
