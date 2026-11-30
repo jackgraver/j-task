@@ -128,9 +128,9 @@ func TestDeleteTicketAndSubtask(t *testing.T) {
 	if err := s.DeleteTicket("api-1"); err == nil {
 		t.Fatal("expected error deleting missing ticket")
 	}
-	// the next number is max+1, so deleting the highest ticket frees its number
+	// numbers of deleted tickets are never reused
 	n, _ := s.CreateTicket(CreateInput{Project: "api", Title: "y"})
-	if n.ID != "api-1" {
+	if n.ID != "api-2" {
 		t.Fatalf("got %s", n.ID)
 	}
 }

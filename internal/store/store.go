@@ -189,26 +189,37 @@ func (s *Store) ListTickets(project string) ([]*model.Ticket, error) {
 	return out, nil
 }
 
-// NextNumber returns the next free ticket number for a project. Call within
-// WithLock so concurrent creators don't collide.
+// NextNumber reserves and returns the next ticket number for a project. It
+// is the larger of the project's counter file (tickets/<project>/.next) and
+// one past the highest existing ticket, and advances the counter, so numbers
+// of deleted tickets are never reused. Call within WithLock.
 func (s *Store) NextNumber(project string) (int, error) {
-	files, err := os.ReadDir(filepath.Join(s.Root, "tickets", project))
-	if os.IsNotExist(err) {
-		return 1, nil
-	}
-	if err != nil {
+	dir := filepath.Join(s.Root, "tickets", project)
+	n := 1
+	files, err := os.ReadDir(dir)
+	if err != nil && !os.IsNotExist(err) {
 		return 0, err
 	}
-	max := 0
 	for _, f := range files {
 		if !strings.HasSuffix(f.Name(), ".md") {
 			continue
 		}
-		if n := numOf(strings.TrimSuffix(f.Name(), ".md")); n > max {
-			max = n
+		if m := numOf(strings.TrimSuffix(f.Name(), ".md")) + 1; m > n {
+			n = m
 		}
 	}
-	return max + 1, nil
+	if b, err := os.ReadFile(filepath.Join(dir, ".next")); err == nil {
+		if c, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil && c > n {
+			n = c
+		}
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return 0, err
+	}
+	if err := writeAtomic(filepath.Join(dir, ".next"), []byte(strconv.Itoa(n+1)+"\n")); err != nil {
+		return 0, err
+	}
+	return n, nil
 }
 
 // SaveTicket writes a ticket. Call within WithLock.
