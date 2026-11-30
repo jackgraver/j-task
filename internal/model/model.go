@@ -53,12 +53,12 @@ func (p Priority) Rank() int {
 type Type string
 
 const (
-	TypeFeature Type = "feature"
-	TypeBug     Type = "bug"
-	TypeOther   Type = "other"
+	TypeFeature     Type = "feature"
+	TypeBug         Type = "bug"
+	TypeImprovement Type = "improvement" // better an existing thing: perf, UX, cleanup
 )
 
-var Types = []Type{TypeFeature, TypeBug, TypeOther}
+var Types = []Type{TypeFeature, TypeBug, TypeImprovement}
 
 func (t Type) Valid() bool { return contains(Types, t) }
 

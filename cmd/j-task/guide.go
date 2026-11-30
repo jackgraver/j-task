@@ -2,7 +2,7 @@ package main
 
 const guideText = `j-task guide (for agents and humans)
 
-j-task tracks tickets (features, bugs, other) across all of the user's
+j-task tracks tickets (features, bugs, improvements) across all of the user's
 projects in one place (~/.j-task). Run it from inside a repo and the project
 is inferred (git worktrees included); otherwise pass -p <project>.
 
@@ -10,7 +10,7 @@ Ticket ids look like api-12; subtasks like api-12.2.
 
 Statuses:  triage -> ready -> in-progress -> review -> done   (or cancelled)
 Priority:  urgent | high | medium | low
-Type:      feature | bug | other
+Type:      feature | bug | improvement
 
 WORKFLOW
 

@@ -68,7 +68,7 @@ func (a *app) new(args []string) error {
 	fs := flag.NewFlagSet("new", flag.ContinueOnError)
 	proj := fs.String("p", "", "project (default: inferred from cwd)")
 	title := fs.String("title", "", "title (default: first line of the request)")
-	typ := fs.String("type", "", "feature|bug|other (default feature)")
+	typ := fs.String("type", "", "feature|bug|improvement (default feature)")
 	prio := fs.String("priority", "", "urgent|high|medium|low (default medium)")
 	body := fs.String("body", "", "description")
 	bodyFile := fs.String("body-file", "", "read description from file, or - for stdin")
@@ -208,7 +208,7 @@ func (a *app) show(args []string) error {
 func (a *app) edit(args []string) error {
 	fs := flag.NewFlagSet("edit", flag.ContinueOnError)
 	title := fs.String("title", "", "new title")
-	typ := fs.String("type", "", "feature|bug|other")
+	typ := fs.String("type", "", "feature|bug|improvement")
 	prio := fs.String("priority", "", "urgent|high|medium|low")
 	status := fs.String("status", "", "triage|ready|in-progress|review|done|cancelled")
 	body := fs.String("body", "", "replace description")

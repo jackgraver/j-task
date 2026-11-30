@@ -269,6 +269,9 @@ func decode(b []byte) (*model.Ticket, error) {
 	if err := yaml.Unmarshal([]byte(fm), &t); err != nil {
 		return nil, err
 	}
+	if t.Type == "other" { // legacy type, renamed to improvement
+		t.Type = model.TypeImprovement
+	}
 	t.Body = strings.TrimSpace(body)
 	return &t, nil
 }
