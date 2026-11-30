@@ -152,6 +152,47 @@ func (a *app) ls(args []string) error {
 	return w.Flush()
 }
 
+// ---- find ----
+
+// find prints one compact line per match (id, status, title) so an agent can
+// resolve a loose description to an id cheaply, then `show` just that ticket.
+func (a *app) find(args []string) error {
+	fs := flag.NewFlagSet("find", flag.ContinueOnError)
+	proj := fs.String("p", "", "only this project")
+	here := fs.Bool("here", false, "only the project for the current directory")
+	all := fs.Bool("all", false, "include done and cancelled")
+	limit := fs.Int("n", 5, "max results")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) == 0 {
+		return errors.New("usage: j-task find <words> [-p project] [--here] [--all] [-n 5]")
+	}
+	f := service.Filter{Project: *proj, AllStates: *all}
+	if *here {
+		if f.Project, err = a.resolveProject(*proj); err != nil {
+			return err
+		}
+	}
+	ts, err := a.svc.Find(strings.Join(pos, " "), f)
+	if err != nil {
+		return err
+	}
+	if len(ts) == 0 {
+		fmt.Fprintln(a.out, "no match")
+		return nil
+	}
+	for i, t := range ts {
+		if i == *limit {
+			fmt.Fprintf(a.out, "+%d more (narrow the words, or raise -n)\n", len(ts)-i)
+			break
+		}
+		fmt.Fprintf(a.out, "%s %s %s\n", t.ID, t.Status, t.Title)
+	}
+	return nil
+}
+
 // ---- show ----
 
 func (a *app) show(args []string) error {

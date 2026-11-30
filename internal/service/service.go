@@ -218,6 +218,52 @@ func (s *Service) ListTickets(f Filter) ([]*model.Ticket, error) {
 	return out, nil
 }
 
+// Find returns tickets matching every word of query (case-insensitive) in the
+// title, original request or description, best matches first: words found in
+// the title rank above words found only elsewhere.
+func (s *Service) Find(query string, f Filter) ([]*model.Ticket, error) {
+	words := strings.Fields(strings.ToLower(query))
+	if len(words) == 0 {
+		return nil, fmt.Errorf("find needs at least one word")
+	}
+	ts, err := s.ListTickets(f)
+	if err != nil {
+		return nil, err
+	}
+	type hit struct {
+		t     *model.Ticket
+		score int
+	}
+	var hits []hit
+	for _, t := range ts {
+		title := strings.ToLower(t.Title)
+		rest := strings.ToLower(t.Request + "\n" + t.Body)
+		score := 0
+		for _, w := range words {
+			switch {
+			case strings.Contains(title, w):
+				score += 2
+			case strings.Contains(rest, w):
+				score++
+			default:
+				score = -1
+			}
+			if score < 0 {
+				break
+			}
+		}
+		if score > 0 {
+			hits = append(hits, hit{t, score})
+		}
+	}
+	sort.SliceStable(hits, func(i, j int) bool { return hits[i].score > hits[j].score })
+	out := make([]*model.Ticket, len(hits))
+	for i, h := range hits {
+		out[i] = h.t
+	}
+	return out, nil
+}
+
 // Patch holds optional ticket field changes; nil means unchanged.
 type Patch struct {
 	Title    *string

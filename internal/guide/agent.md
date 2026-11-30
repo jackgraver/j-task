@@ -14,6 +14,11 @@ matches this version. Prefer asking the tool over trusting remembered details:
   and the project is inferred (git worktrees included); otherwise pass `-p <project>`.
 - See work: `j-task ls` (all projects; `--here`, `-p`, `--status`, `--type`,
   `--all`), `j-task show <id>` (add `--json` to parse).
+- Told about a ticket by description ("the j-task item for fixing x") instead of
+  an id: `j-task find <words>` (all words must match title, request or
+  description; open tickets only, `--all` for closed). One compact line per
+  match. Take a single clear match and `show` it; if several are plausible,
+  list them and ask which. Never guess, and never `ls` everything for this.
 - Told "take api-12" (a `triage` ticket): research, then write it up. See
   "Writing up a ticket".
 - Told "check api-12, you are working on subtask 2": read the whole ticket,
@@ -93,6 +98,7 @@ request. Use `--title` for a better one.
 
 ## Commands
 
+- `find`: locate a ticket by words (`-p`, `--here`, `--all`, `-n`).
 - `ls`, `show`, `new`, `edit`, `status`, `rm`: tickets (see above; `--json` on `ls`/`show`).
 - `sub add|start|done|todo|note|rm`: subtasks.
 - `pr add|state|rm`: pull requests and stacks.

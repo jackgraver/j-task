@@ -134,3 +134,23 @@ func TestDeleteTicketAndSubtask(t *testing.T) {
 		t.Fatalf("got %s", n.ID)
 	}
 }
+
+func TestFind(t *testing.T) {
+	s := newSvc(t)
+	s.CreateTicket(CreateInput{Project: "api", Title: "Rate limiting", Body: "uses redis"})
+	s.CreateTicket(CreateInput{Project: "api", Title: "Login bug", Request: "rate of failures is high"})
+	s.CreateTicket(CreateInput{Project: "api", Title: "Unrelated"})
+	ts, err := s.Find("RATE", Filter{})
+	if err != nil || len(ts) != 2 || ts[0].ID != "api-1" {
+		t.Fatalf("title match should rank first: %v %v", err, ts)
+	}
+	if ts, _ = s.Find("rate redis", Filter{}); len(ts) != 1 || ts[0].ID != "api-1" {
+		t.Fatalf("all words must match: %v", ts)
+	}
+	if ts, _ = s.Find("nothing here", Filter{}); len(ts) != 0 {
+		t.Fatalf("expected no match, got %v", ts)
+	}
+	if _, err := s.Find("  ", Filter{}); err == nil {
+		t.Fatal("expected error for empty query")
+	}
+}

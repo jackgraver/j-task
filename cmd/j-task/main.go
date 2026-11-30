@@ -26,6 +26,7 @@ Usage: j-task <command> [args]
   project add|ls|rm   register the repos tickets belong to
   new <request>       create a ticket (status: triage) from a rough request
   ls                  list tickets across projects
+  find <words>        find a ticket by description (compact output)
   show <id>           show a ticket, its subtasks and PRs
   edit <id>           change title/type/priority/status/description
   status <id> <s>     shorthand to set a ticket's status
@@ -88,6 +89,8 @@ func run(args []string, in io.Reader, out io.Writer) error {
 		return a.new(rest)
 	case "ls", "list":
 		return a.ls(rest)
+	case "find":
+		return a.find(rest)
 	case "show":
 		return a.show(rest)
 	case "edit":
