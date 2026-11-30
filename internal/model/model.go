@@ -55,10 +55,15 @@ type Type string
 const (
 	TypeFeature     Type = "feature"
 	TypeBug         Type = "bug"
-	TypeImprovement Type = "improvement" // better an existing thing: perf, UX, cleanup
+	TypeImprovement Type = "improvement" // make an existing thing better: perf, UX
+	TypeChore       Type = "chore"       // maintenance, no user-visible change: deps, CI, tooling
+	TypeRefactor    Type = "refactor"    // restructure, no behaviour change
+	TypeResearch    Type = "research"    // investigation; output is a written answer
+	TypeDocs        Type = "docs"        // documentation only
+	TypeTest        Type = "test"        // add or fix tests only
 )
 
-var Types = []Type{TypeFeature, TypeBug, TypeImprovement}
+var Types = []Type{TypeFeature, TypeBug, TypeImprovement, TypeChore, TypeRefactor, TypeResearch, TypeDocs, TypeTest}
 
 func (t Type) Valid() bool { return contains(Types, t) }
 

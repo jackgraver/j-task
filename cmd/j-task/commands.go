@@ -39,6 +39,8 @@ func (a *app) project(args []string) error {
 			return err
 		}
 		fmt.Fprintf(a.out, "added project %s (%s)\n", p.Name, p.Path)
+		fmt.Fprintln(a.out, "tip: to point agents in that repo at j-task, add to its CLAUDE.md/AGENTS.md:")
+		fmt.Fprintln(a.out, "  Tickets live in j-task. Before working on or creating tickets, read `j-task guide`.")
 		return nil
 	case "ls", "list":
 		ps, err := a.svc.Projects()
@@ -68,7 +70,7 @@ func (a *app) new(args []string) error {
 	fs := flag.NewFlagSet("new", flag.ContinueOnError)
 	proj := fs.String("p", "", "project (default: inferred from cwd)")
 	title := fs.String("title", "", "title (default: first line of the request)")
-	typ := fs.String("type", "", "feature|bug|improvement (default feature)")
+	typ := fs.String("type", "", "one of: feature bug improvement chore refactor research docs test (default feature)")
 	prio := fs.String("priority", "", "urgent|high|medium|low (default medium)")
 	body := fs.String("body", "", "description")
 	bodyFile := fs.String("body-file", "", "read description from file, or - for stdin")
@@ -208,7 +210,7 @@ func (a *app) show(args []string) error {
 func (a *app) edit(args []string) error {
 	fs := flag.NewFlagSet("edit", flag.ContinueOnError)
 	title := fs.String("title", "", "new title")
-	typ := fs.String("type", "", "feature|bug|improvement")
+	typ := fs.String("type", "", "feature|bug|improvement|chore|refactor|research|docs|test")
 	prio := fs.String("priority", "", "urgent|high|medium|low")
 	status := fs.String("status", "", "triage|ready|in-progress|review|done|cancelled")
 	body := fs.String("body", "", "replace description")

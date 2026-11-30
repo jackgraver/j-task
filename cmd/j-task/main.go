@@ -11,6 +11,7 @@ import (
 	"os"
 	"strings"
 
+	"j-task/internal/guide"
 	"j-task/internal/service"
 	"j-task/internal/store"
 )
@@ -30,7 +31,7 @@ Usage: j-task <command> [args]
   status <id> <s>     shorthand to set a ticket's status
   sub add|start|done|todo|note   manage subtasks (ids look like api-12.2)
   pr add|state|rm     link PRs (and stacks) to a ticket
-  guide               how agents should use j-task (read this first)
+  guide [--short]     how agents should use j-task (read this first)
 
 Add --json to ls/show for machine-readable output.
 Data lives in $J_TASK_HOME (default ~/.j-task).
@@ -59,7 +60,14 @@ func run(args []string, in io.Reader, out io.Writer) error {
 		return nil
 	}
 	if args[0] == "guide" {
-		fmt.Fprint(out, guideText)
+		text := guide.Text()
+		switch {
+		case len(args) == 2 && args[1] == "--short":
+			text = guide.Short()
+		case len(args) > 1:
+			return fmt.Errorf("guide takes only --short, got %q", args[1])
+		}
+		fmt.Fprintf(out, "<!-- j-task %s -->\n%s", version, text)
 		return nil
 	}
 	root, err := store.DefaultRoot()
