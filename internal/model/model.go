@@ -4,6 +4,7 @@ package model
 
 import (
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -79,11 +80,18 @@ var SubtaskStatuses = []SubtaskStatus{SubtaskTodo, SubtaskInProgress, SubtaskDon
 
 func (s SubtaskStatus) Valid() bool { return contains(SubtaskStatuses, s) }
 
+// Subtask is one piece of a ticket. Subtasks complete in step order: a step
+// opens once every subtask in earlier steps is done, and subtasks sharing a
+// step can be worked in parallel.
 type Subtask struct {
-	N      int           `yaml:"num" json:"n"` // 1-based, stable once assigned
+	N      int           `yaml:"num" json:"n"`     // 1-based, stable once assigned
+	Step   int           `yaml:"step" json:"step"` // 1-based completion order; shared = parallel
 	Title  string        `yaml:"title" json:"title"`
 	Status SubtaskStatus `yaml:"status" json:"status"`
 	Notes  string        `yaml:"notes,omitempty" json:"notes,omitempty"`
+	// Ready is derived, never stored: the subtask is todo, its step is open
+	// and the ticket is not blocked.
+	Ready bool `yaml:"-" json:"ready"`
 }
 
 // PR links a pull request to a ticket, optionally to one subtask. Base is the
@@ -106,10 +114,15 @@ type Ticket struct {
 	Updated  time.Time `yaml:"updated" json:"updated"`
 	// Request is the user's original words, preserved verbatim. Body is the
 	// description written up (usually by an agent) after research.
-	Request  string    `yaml:"request,omitempty" json:"request,omitempty"`
-	Subtasks []Subtask `yaml:"subtasks,omitempty" json:"subtasks,omitempty"`
-	PRs      []PR      `yaml:"prs,omitempty" json:"prs,omitempty"`
-	Body     string    `yaml:"-" json:"body"`
+	Request string `yaml:"request,omitempty" json:"request,omitempty"`
+	// DependsOn lists tickets (any project) that must be done or cancelled
+	// before work on this one starts.
+	DependsOn []string  `yaml:"depends_on,omitempty" json:"depends_on,omitempty"`
+	Subtasks  []Subtask `yaml:"subtasks,omitempty" json:"subtasks,omitempty"`
+	PRs       []PR      `yaml:"prs,omitempty" json:"prs,omitempty"`
+	Body      string    `yaml:"-" json:"body"`
+	// BlockedBy is derived, never stored: the DependsOn tickets still open.
+	BlockedBy []string `yaml:"-" json:"blocked_by,omitempty"`
 }
 
 // SubtaskProgress returns (done, total).
@@ -121,6 +134,71 @@ func (t *Ticket) SubtaskProgress() (int, int) {
 		}
 	}
 	return done, len(t.Subtasks)
+}
+
+// OpenStep is the lowest step that still has unfinished subtasks, or 0 when
+// every subtask is done.
+func (t *Ticket) OpenStep() int {
+	open := 0
+	for _, s := range t.Subtasks {
+		if s.Status != SubtaskDone && (open == 0 || s.Step < open) {
+			open = s.Step
+		}
+	}
+	return open
+}
+
+// Waiting returns the unfinished subtasks in steps before subtask n's step,
+// i.e. what n waits for.
+func (t *Ticket) Waiting(n int) []Subtask {
+	st := t.Subtask(n)
+	if st == nil {
+		return nil
+	}
+	var out []Subtask
+	for _, s := range t.Subtasks {
+		if s.Step < st.Step && s.Status != SubtaskDone {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// NormalizeSteps gives subtasks without a step (files from before steps
+// existed) one step each after the previous subtask, renumbers the steps in
+// use to 1..k, and sorts subtasks by step then number.
+func (t *Ticket) NormalizeSteps() {
+	prev := 0
+	for i := range t.Subtasks {
+		if t.Subtasks[i].Step <= 0 {
+			t.Subtasks[i].Step = prev + 1
+		}
+		prev = t.Subtasks[i].Step
+	}
+	sort.SliceStable(t.Subtasks, func(i, j int) bool {
+		a, b := t.Subtasks[i], t.Subtasks[j]
+		if a.Step != b.Step {
+			return a.Step < b.Step
+		}
+		return a.N < b.N
+	})
+	k, last := 0, -1
+	for i := range t.Subtasks {
+		if t.Subtasks[i].Step != last {
+			last = t.Subtasks[i].Step
+			k++
+		}
+		t.Subtasks[i].Step = k
+	}
+}
+
+// MarkReady sets each subtask's derived Ready flag. Call after BlockedBy is set.
+func (t *Ticket) MarkReady() {
+	open := t.OpenStep()
+	for i := range t.Subtasks {
+		s := &t.Subtasks[i]
+		s.Ready = len(t.BlockedBy) == 0 && s.Status == SubtaskTodo && s.Step == open
+	}
 }
 
 func (t *Ticket) Subtask(n int) *Subtask {

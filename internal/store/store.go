@@ -297,6 +297,7 @@ func decode(b []byte) (*model.Ticket, error) {
 		t.Type = model.TypeImprovement
 	}
 	t.Body = strings.TrimSpace(body)
+	t.NormalizeSteps() // files from before steps existed: one step per subtask
 	return &t, nil
 }
 

@@ -113,11 +113,12 @@ func (a *app) ls(args []string) error {
 	status := fs.String("status", "", "only this status")
 	typ := fs.String("type", "", "only this type")
 	all := fs.Bool("all", false, "include done and cancelled")
+	ready := fs.Bool("ready", false, "hide tickets blocked by open dependencies")
 	asJSON := fs.Bool("json", false, "JSON output")
 	if _, err := parse(fs, args); err != nil {
 		return err
 	}
-	f := service.Filter{Project: *proj, Status: model.Status(*status), Type: model.Type(*typ), AllStates: *all}
+	f := service.Filter{Project: *proj, Status: model.Status(*status), Type: model.Type(*typ), AllStates: *all, Ready: *ready}
 	if *here {
 		p, err := a.resolveProject(*proj)
 		if err != nil {
@@ -147,7 +148,11 @@ func (a *app) ls(args []string) error {
 		if total > 0 {
 			sub = fmt.Sprintf("%d/%d", done, total)
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%d\t%s\n", t.ID, t.Priority, t.Status, t.Type, sub, len(t.PRs), t.Title)
+		status := string(t.Status)
+		if len(t.BlockedBy) > 0 {
+			status += " (blocked)"
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%d\t%s\n", t.ID, t.Priority, status, t.Type, sub, len(t.PRs), t.Title)
 	}
 	return w.Flush()
 }
@@ -215,6 +220,12 @@ func (a *app) show(args []string) error {
 	fmt.Fprintf(a.out, "%s  %s\n", t.ID, t.Title)
 	fmt.Fprintf(a.out, "type: %s   status: %s   priority: %s\n", t.Type, t.Status, t.Priority)
 	fmt.Fprintf(a.out, "created: %s   updated: %s\n", t.Created.Local().Format("2006-01-02 15:04"), t.Updated.Local().Format("2006-01-02 15:04"))
+	if len(t.DependsOn) > 0 {
+		fmt.Fprintf(a.out, "depends on: %s\n", strings.Join(t.DependsOn, ", "))
+	}
+	if len(t.BlockedBy) > 0 {
+		fmt.Fprintf(a.out, "BLOCKED by %s (subtasks can't start until they're done)\n", strings.Join(t.BlockedBy, ", "))
+	}
 	if t.Request != "" {
 		fmt.Fprintf(a.out, "\nOriginal request:\n  %s\n", strings.ReplaceAll(t.Request, "\n", "\n  "))
 	}
@@ -222,11 +233,20 @@ func (a *app) show(args []string) error {
 		fmt.Fprintf(a.out, "\nDescription:\n%s\n", t.Body)
 	}
 	if len(t.Subtasks) > 0 {
-		fmt.Fprintln(a.out, "\nSubtasks:")
+		fmt.Fprintln(a.out, "\nSubtasks (in step order; one step's subtasks can run in parallel):")
+		last := 0
 		for _, s := range t.Subtasks {
-			fmt.Fprintf(a.out, "  %s.%d [%s] %s\n", t.ID, s.N, s.Status, s.Title)
+			if s.Step != last {
+				fmt.Fprintf(a.out, "  step %d\n", s.Step)
+				last = s.Step
+			}
+			mark := ""
+			if s.Ready {
+				mark = "  <- ready"
+			}
+			fmt.Fprintf(a.out, "    %s.%d [%s] %s%s\n", t.ID, s.N, s.Status, s.Title, mark)
 			if s.Notes != "" {
-				fmt.Fprintf(a.out, "      note: %s\n", s.Notes)
+				fmt.Fprintf(a.out, "        note: %s\n", s.Notes)
 			}
 		}
 	}
@@ -322,21 +342,37 @@ func (a *app) rm(args []string) error {
 // ---- sub ----
 
 func (a *app) sub(args []string) error {
-	const usage = "usage: j-task sub add <id> <title> | start|done|todo|rm <id.n> | note <id.n> <text>"
+	const usage = "usage: j-task sub add <id> <title> [--step n] | start|done <id.n> [--force] | todo|rm <id.n> | step <id.n> <k> | note <id.n> <text> | ready <id>"
 	if len(args) < 2 {
 		return errors.New(usage)
 	}
-	cmd, rest := args[0], args[1:]
-	if cmd == "add" {
+	cmd := args[0]
+	fs := flag.NewFlagSet("sub "+cmd, flag.ContinueOnError)
+	step := fs.Int("step", 0, "run in this step (shared step = parallel); default: a new last step")
+	force := fs.Bool("force", false, "start/finish even if the ticket is blocked or earlier steps aren't done")
+	rest := args[1:]
+	if cmd != "note" { // note text is free-form; don't treat its words as flags
+		var err error
+		if rest, err = parse(fs, rest); err != nil {
+			return err
+		}
+	}
+	if len(rest) == 0 {
+		return errors.New(usage)
+	}
+	switch cmd {
+	case "add":
 		if len(rest) < 2 {
 			return errors.New(usage)
 		}
-		t, n, err := a.svc.AddSubtask(rest[0], strings.Join(rest[1:], " "))
+		t, n, err := a.svc.AddSubtask(rest[0], strings.Join(rest[1:], " "), *step)
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(a.out, "added %s.%d\n", t.ID, n)
+		fmt.Fprintf(a.out, "added %s.%d (step %d)\n", t.ID, n, t.Subtask(n).Step)
 		return nil
+	case "ready":
+		return a.subReady(rest[0])
 	}
 	id, n, err := model.ParseSubtaskID(rest[0])
 	if err != nil {
@@ -348,13 +384,26 @@ func (a *app) sub(args []string) error {
 	var t *model.Ticket
 	switch cmd {
 	case "start":
-		t, err = a.svc.SetSubtaskStatus(id, n, model.SubtaskInProgress)
+		t, err = a.svc.SetSubtaskStatus(id, n, model.SubtaskInProgress, *force)
 	case "done":
-		t, err = a.svc.SetSubtaskStatus(id, n, model.SubtaskDone)
+		t, err = a.svc.SetSubtaskStatus(id, n, model.SubtaskDone, *force)
 	case "todo":
-		t, err = a.svc.SetSubtaskStatus(id, n, model.SubtaskTodo)
+		t, err = a.svc.SetSubtaskStatus(id, n, model.SubtaskTodo, false)
 	case "rm":
 		t, err = a.svc.RemoveSubtask(id, n)
+	case "step":
+		if len(rest) != 2 {
+			return errors.New(usage)
+		}
+		k, cerr := strconv.Atoi(rest[1])
+		if cerr != nil {
+			return fmt.Errorf("invalid step %q", rest[1])
+		}
+		if t, err = a.svc.SetSubtaskStep(id, n, k); err != nil {
+			return err
+		}
+		fmt.Fprintf(a.out, "%s.%d is now step %d\n", t.ID, n, t.Subtask(n).Step)
+		return nil
 	case "note":
 		if len(rest) < 2 {
 			return errors.New(usage)
@@ -367,6 +416,65 @@ func (a *app) sub(args []string) error {
 		return err
 	}
 	fmt.Fprintf(a.out, "updated %s.%d\n", t.ID, n)
+	return nil
+}
+
+// subReady lists the subtasks that can be started now: todo, in the open
+// step, on an unblocked ticket. Several lines mean they can run in parallel.
+func (a *app) subReady(id string) error {
+	t, err := a.svc.GetTicket(id)
+	if err != nil {
+		return err
+	}
+	if len(t.BlockedBy) > 0 {
+		fmt.Fprintf(a.out, "%s is blocked by %s\n", t.ID, strings.Join(t.BlockedBy, ", "))
+		return nil
+	}
+	open := t.OpenStep()
+	if open == 0 {
+		fmt.Fprintln(a.out, "all subtasks are done")
+		return nil
+	}
+	any := false
+	for _, s := range t.Subtasks {
+		if s.Ready {
+			fmt.Fprintf(a.out, "%s.%d %s\n", t.ID, s.N, s.Title)
+			any = true
+		}
+	}
+	if !any {
+		fmt.Fprintf(a.out, "nothing to start: step %d is all in progress\n", open)
+	}
+	return nil
+}
+
+// ---- dep ----
+
+func (a *app) dep(args []string) error {
+	const usage = "usage: j-task dep add <id> <dep-id>... | rm <id> <dep-id>"
+	if len(args) < 3 {
+		return errors.New(usage)
+	}
+	id := args[1]
+	switch args[0] {
+	case "add":
+		for _, d := range args[2:] {
+			if _, err := a.svc.AddDependency(id, d); err != nil {
+				return err
+			}
+			fmt.Fprintf(a.out, "%s now depends on %s\n", id, d)
+		}
+	case "rm":
+		if len(args) != 3 {
+			return errors.New(usage)
+		}
+		if _, err := a.svc.RemoveDependency(id, args[2]); err != nil {
+			return err
+		}
+		fmt.Fprintf(a.out, "%s no longer depends on %s\n", id, args[2])
+	default:
+		return errors.New(usage)
+	}
 	return nil
 }
 

@@ -4,6 +4,7 @@
 package service
 
 import (
+	"errors"
 	"fmt"
 	"os/exec"
 	"path/filepath"
@@ -176,17 +177,79 @@ func titleFrom(request string) string {
 
 // DeleteTicket permanently removes a ticket (recoverable only from the store's
 // git history). Prefer setting status to cancelled unless deletion is wanted.
+// Tickets that depended on it drop the dependency.
 func (s *Service) DeleteTicket(id string) error {
-	return s.Store.WithLock("delete "+id, func() error { return s.Store.DeleteTicket(id) })
+	return s.Store.WithLock("delete "+id, func() error {
+		if err := s.Store.DeleteTicket(id); err != nil {
+			return err
+		}
+		ts, err := s.Store.ListTickets("")
+		if err != nil {
+			return err
+		}
+		for _, t := range ts {
+			if keep := without(t.DependsOn, id); len(keep) != len(t.DependsOn) {
+				t.DependsOn = keep
+				t.Updated = s.Now().UTC()
+				if err := s.Store.SaveTicket(t); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
 }
 
-func (s *Service) GetTicket(id string) (*model.Ticket, error) { return s.Store.GetTicket(id) }
+// GetTicket loads a ticket with its derived fields (BlockedBy, subtask Ready) set.
+func (s *Service) GetTicket(id string) (*model.Ticket, error) {
+	t, err := s.Store.GetTicket(id)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.annotate(t, s.lookup(nil)); err != nil {
+		return nil, err
+	}
+	return t, nil
+}
+
+// lookup returns a ticket getter that serves from known (when given) and
+// falls back to the store. Missing tickets come back nil, without error.
+func (s *Service) lookup(known map[string]*model.Ticket) func(string) (*model.Ticket, error) {
+	return func(id string) (*model.Ticket, error) {
+		if t, ok := known[id]; ok {
+			return t, nil
+		}
+		t, err := s.Store.GetTicket(id)
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, nil
+		}
+		return t, err
+	}
+}
+
+// annotate sets the derived fields: BlockedBy (dependencies still open; a
+// dependency that no longer exists does not block) and each subtask's Ready.
+func (s *Service) annotate(t *model.Ticket, get func(string) (*model.Ticket, error)) error {
+	t.BlockedBy = nil
+	for _, dep := range t.DependsOn {
+		d, err := get(dep)
+		if err != nil {
+			return err
+		}
+		if d != nil && d.Status.Open() {
+			t.BlockedBy = append(t.BlockedBy, dep)
+		}
+	}
+	t.MarkReady()
+	return nil
+}
 
 type Filter struct {
 	Project   string
 	Status    model.Status // empty: any
 	Type      model.Type   // empty: any
 	AllStates bool         // include done/cancelled when Status is empty
+	Ready     bool         // hide tickets blocked by open dependencies
 }
 
 // ListTickets returns matching tickets sorted by priority, then most recently
@@ -196,8 +259,19 @@ func (s *Service) ListTickets(f Filter) ([]*model.Ticket, error) {
 	if err != nil {
 		return nil, err
 	}
+	known := make(map[string]*model.Ticket, len(ts))
+	for _, t := range ts {
+		known[t.ID] = t
+	}
+	get := s.lookup(known)
 	var out []*model.Ticket
 	for _, t := range ts {
+		if err := s.annotate(t, get); err != nil {
+			return nil, err
+		}
+		if f.Ready && len(t.BlockedBy) > 0 {
+			continue
+		}
 		if f.Status != "" && t.Status != f.Status {
 			continue
 		}
@@ -285,7 +359,11 @@ func (s *Service) Update(id, msg string, fn func(*model.Ticket) error) (*model.T
 			return err
 		}
 		t.Updated = s.Now().UTC()
-		return s.Store.SaveTicket(t)
+		t.NormalizeSteps()
+		if err := s.Store.SaveTicket(t); err != nil {
+			return err
+		}
+		return s.annotate(t, s.lookup(nil))
 	})
 	return t, err
 }
@@ -325,28 +403,60 @@ func (s *Service) Patch(id string, p Patch) (*model.Ticket, error) {
 
 // ---- subtasks ----
 
-// AddSubtask appends a subtask and returns its number.
-func (s *Service) AddSubtask(id, title string) (*model.Ticket, int, error) {
+// AddSubtask adds a subtask and returns its number. step 0 puts it in a new
+// step after all others (so subtasks run one after another by default); an
+// existing step number runs it in parallel with that step's subtasks.
+func (s *Service) AddSubtask(id, title string, step int) (*model.Ticket, int, error) {
 	if strings.TrimSpace(title) == "" {
 		return nil, 0, fmt.Errorf("subtask title cannot be empty")
 	}
+	if step < 0 {
+		return nil, 0, fmt.Errorf("step must be 1 or more")
+	}
 	n := 0
 	t, err := s.Update(id, "add subtask to", func(t *model.Ticket) error {
+		last := 0
 		for _, st := range t.Subtasks {
-			if st.N > n {
-				n = st.N
-			}
+			n = max(n, st.N)
+			last = max(last, st.Step)
 		}
 		n++
-		t.Subtasks = append(t.Subtasks, model.Subtask{N: n, Title: title, Status: model.SubtaskTodo})
+		if step == 0 || step > last {
+			step = last + 1
+		}
+		t.Subtasks = append(t.Subtasks, model.Subtask{N: n, Step: step, Title: title, Status: model.SubtaskTodo})
 		return nil
 	})
 	return t, n, err
 }
 
+// SetSubtaskStep moves a subtask to another step. A step past the last one
+// becomes a new last step; steps are renumbered to stay 1..k.
+func (s *Service) SetSubtaskStep(id string, n, step int) (*model.Ticket, error) {
+	if step < 1 {
+		return nil, fmt.Errorf("step must be 1 or more")
+	}
+	return s.Update(id, "reorder subtask of", func(t *model.Ticket) error {
+		st := t.Subtask(n)
+		if st == nil {
+			return fmt.Errorf("%s has no subtask %d", id, n)
+		}
+		last := 0
+		for _, o := range t.Subtasks {
+			if o.N != n {
+				last = max(last, o.Step)
+			}
+		}
+		st.Step = min(step, last+1)
+		return nil
+	})
+}
+
 // SetSubtaskStatus updates one subtask. Starting a subtask on a ticket that
-// is still triage/ready moves the ticket to in-progress.
-func (s *Service) SetSubtaskStatus(id string, n int, status model.SubtaskStatus) (*model.Ticket, error) {
+// is still triage/ready moves the ticket to in-progress. Unless force is set,
+// starting or finishing a subtask is refused while the ticket is blocked by
+// open dependencies or an earlier step has unfinished subtasks.
+func (s *Service) SetSubtaskStatus(id string, n int, status model.SubtaskStatus, force bool) (*model.Ticket, error) {
 	if !status.Valid() {
 		return nil, fmt.Errorf("invalid subtask status %q (one of %v)", status, model.SubtaskStatuses)
 	}
@@ -354,6 +464,23 @@ func (s *Service) SetSubtaskStatus(id string, n int, status model.SubtaskStatus)
 		st := t.Subtask(n)
 		if st == nil {
 			return fmt.Errorf("%s has no subtask %d", id, n)
+		}
+		if !force && status != model.SubtaskTodo && st.Status != status {
+			if err := s.annotate(t, s.lookup(nil)); err != nil {
+				return err
+			}
+			if len(t.BlockedBy) > 0 {
+				return fmt.Errorf("%s is blocked by %s (not done yet); use --force to override",
+					id, strings.Join(t.BlockedBy, ", "))
+			}
+			if w := t.Waiting(n); len(w) > 0 {
+				ids := make([]string, len(w))
+				for i, o := range w {
+					ids[i] = fmt.Sprintf("%s.%d", id, o.N)
+				}
+				return fmt.Errorf("%s.%d is step %d; earlier steps aren't done: %s; use --force to override",
+					id, n, st.Step, strings.Join(ids, ", "))
+			}
 		}
 		st.Status = status
 		if status == model.SubtaskInProgress && (t.Status == model.StatusTriage || t.Status == model.StatusReady) {
@@ -391,6 +518,85 @@ func (s *Service) RemoveSubtask(id string, n int) (*model.Ticket, error) {
 		}
 		return fmt.Errorf("%s has no subtask %d", id, n)
 	})
+}
+
+// ---- dependencies ----
+
+// AddDependency records that id can't start until dep is done or cancelled.
+// dep may be in any project; cycles are refused.
+func (s *Service) AddDependency(id, dep string) (*model.Ticket, error) {
+	if id == dep {
+		return nil, fmt.Errorf("a ticket can't depend on itself")
+	}
+	return s.Update(id, "add dependency to", func(t *model.Ticket) error {
+		if _, err := s.Store.GetTicket(dep); err != nil {
+			return err
+		}
+		for _, d := range t.DependsOn {
+			if d == dep {
+				return fmt.Errorf("%s already depends on %s", id, dep)
+			}
+		}
+		if path, err := s.dependencyPath(dep, id); err != nil {
+			return err
+		} else if path != nil {
+			return fmt.Errorf("that would make a cycle: %s depends on %s", strings.Join(path, " -> "), id)
+		}
+		t.DependsOn = append(t.DependsOn, dep)
+		return nil
+	})
+}
+
+// dependencyPath returns the chain from -> ... -> to if from (transitively)
+// depends on to, else nil.
+func (s *Service) dependencyPath(from, to string) ([]string, error) {
+	seen := map[string]bool{}
+	var walk func(cur string) ([]string, error)
+	walk = func(cur string) ([]string, error) {
+		if cur == to {
+			return []string{}, nil
+		}
+		if seen[cur] {
+			return nil, nil
+		}
+		seen[cur] = true
+		t, err := s.lookup(nil)(cur)
+		if err != nil || t == nil {
+			return nil, err
+		}
+		for _, d := range t.DependsOn {
+			p, err := walk(d)
+			if err != nil {
+				return nil, err
+			}
+			if p != nil {
+				return append([]string{cur}, p...), nil
+			}
+		}
+		return nil, nil
+	}
+	return walk(from)
+}
+
+func (s *Service) RemoveDependency(id, dep string) (*model.Ticket, error) {
+	return s.Update(id, "remove dependency from", func(t *model.Ticket) error {
+		keep := without(t.DependsOn, dep)
+		if len(keep) == len(t.DependsOn) {
+			return fmt.Errorf("%s doesn't depend on %s", id, dep)
+		}
+		t.DependsOn = keep
+		return nil
+	})
+}
+
+func without(xs []string, x string) []string {
+	var out []string
+	for _, v := range xs {
+		if v != x {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 // ---- PRs ----

@@ -1,7 +1,8 @@
 # j-task
 
 A small CLI-first, agent-friendly ticket tracker that spans all your projects.
-Tickets (features, bugs, improvements) have a description, priority, subtasks and
+Tickets (features, bugs, improvements) have a description, priority, ordered
+subtasks (steps; a shared step runs in parallel), dependencies on other tickets and
 linked PRs (including stacked PRs). The intended flow: you file a rough request,
 an agent researches and writes it up with subtasks, then other agents are told
 "check ticket api-12, you are working on subtask 2". `j-task guide` is the
@@ -33,5 +34,5 @@ A web UI would be a new `cmd/j-task-web` (or `j-task serve`) that calls
 
 - web UI / `serve`
 - syncing PR state from `gh`
-- ticket deletion, subtask edit/reorder/remove, comments
+- subtask title edit, comments
 - `show` accepting a subtask id

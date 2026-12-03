@@ -24,6 +24,9 @@ matches this version. Prefer asking the tool over trusting remembered details:
 - Told "check api-12, you are working on subtask 2": read the whole ticket,
   `j-task sub start api-12.2`, do only that subtask, link the PR, `j-task sub done api-12.2`.
   See "Working a subtask".
+- Order: subtasks complete in numbered steps (a shared step = parallel), and
+  a ticket can depend on other tickets (`j-task dep add`). `j-task sub ready <id>`
+  lists what can start now. See "Order and dependencies".
 - Found a bug or follow-up while working: file it with `j-task new`, don't
   silently fix unrelated things.
 - Delete only when the user asks: `j-task rm <id>` (permanent) or `j-task sub rm <id.n>`.
@@ -43,6 +46,11 @@ matches this version. Prefer asking the tool over trusting remembered details:
 - Priority: `urgent`, `high`, `medium`, `low`.
 - Subtask statuses: `todo`, `in-progress`, `done`. Starting a subtask moves a
   `triage`/`ready` ticket to `in-progress`.
+- Subtasks have a `step` (completion order). A step opens once every subtask
+  in earlier steps is `done`; subtasks sharing a step can run in parallel.
+- A ticket's `depends_on` lists tickets (any project) that must be `done` or
+  `cancelled` first. Until then the ticket is blocked: derived, not a status,
+  and it lifts by itself.
 - A ticket keeps the user's original words (`request`) separately from the
   description (`body`) you write. Never overwrite the request.
 
@@ -61,8 +69,11 @@ For a `triage` ticket you were asked to pick up:
        j-task sub add api-12 "Second step"
        j-task status api-12 ready
 
-4. Subtasks should be small, independently workable, and ordered. Fix the
-   type if the request was mislabelled.
+4. Subtasks should be small and independently workable. They run one after
+   another by default; give subtasks that can run in parallel the same step
+   (`--step n`, see "Order and dependencies"). If another ticket must land
+   first, `j-task dep add api-12 <that id>`. Fix the type if the request was
+   mislabelled.
 5. For a `research` ticket the deliverable is the description itself: put the
    findings and a recommendation in the body, then set it `done`. It normally
    has no PR.
@@ -75,6 +86,9 @@ For a `triage` ticket you were asked to pick up:
     j-task pr add api-12 <url> --sub 2
     j-task sub done api-12.2
 
+- `sub start` and `sub done` refuse while the ticket is blocked or an earlier
+  step isn't done, and say what it waits for. Don't jump ahead: tell the user.
+  Use `--force` only when the user says to.
 - Only touch your own subtask. Record decisions or blockers with
   `j-task sub note api-12.2 "text"`.
 - Stacked PRs: link them in order, each with `--base <url of the PR below it>`
@@ -96,11 +110,35 @@ request. Use `--title` for a better one.
     j-task project ls
     j-task project rm api                   # unregisters; tickets stay on disk
 
+## Order and dependencies
+
+    j-task sub add api-12 "Schema migration"            # step 1
+    j-task sub add api-12 "API endpoint"                # step 2
+    j-task sub add api-12 "CLI command" --step 2        # also step 2: parallel
+    j-task sub add api-12 "Docs"                        # step 3
+    j-task sub step api-12.4 2                          # move a subtask to another step
+    j-task sub ready api-12                             # what can start now
+    j-task dep add api-12 web-3                         # api-12 waits for web-3
+    j-task dep rm api-12 web-3
+    j-task ls --ready                                   # hide blocked tickets
+
+- `sub add` without `--step` adds a new last step. A step past the last one
+  becomes the new last step; steps renumber to stay 1..k when one empties.
+- `sub ready` prints one line per subtask that can start now; several lines
+  mean they can be handed to agents in parallel. A blocked ticket prints what
+  blocks it instead.
+- `show` groups subtasks by step and marks the ready ones; `ls` shows
+  `(blocked)` after the status. In `--json`, `blocked_by` and each subtask's
+  `ready` are derived.
+- `dep add` refuses unknown tickets and cycles. Deleting a ticket drops it
+  from others' `depends_on`.
+
 ## Commands
 
 - `find`: locate a ticket by words (`-p`, `--here`, `--all`, `-n`).
-- `ls`, `show`, `new`, `edit`, `status`, `rm`: tickets (see above; `--json` on `ls`/`show`).
-- `sub add|start|done|todo|note|rm`: subtasks.
+- `ls`, `show`, `new`, `edit`, `status`, `rm`: tickets (see above; `--json` on `ls`/`show`; `--ready` on `ls`).
+- `sub add|start|done|todo|step|note|rm|ready`: subtasks (`--step` on add, `--force` on start/done).
+- `dep add|rm`: ticket dependencies.
 - `pr add|state|rm`: pull requests and stacks.
 - `project add|ls|rm`: registered repos.
 - `version`: the commit this binary was built from.

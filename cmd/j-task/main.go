@@ -31,7 +31,8 @@ Usage: j-task <command> [args]
   edit <id>           change title/type/priority/status/description
   status <id> <s>     shorthand to set a ticket's status
   rm <id>             permanently delete a ticket
-  sub add|start|done|todo|note|rm   manage subtasks (ids look like api-12.2)
+  sub add|start|done|todo|step|note|rm|ready   manage subtasks (ids look like api-12.2)
+  dep add|rm          tickets this one waits for (it's blocked until they close)
   pr add|state|rm     link PRs (and stacks) to a ticket
   guide [--short]     how agents should use j-task (read this first)
 
@@ -101,6 +102,8 @@ func run(args []string, in io.Reader, out io.Writer) error {
 		return a.rm(rest)
 	case "sub":
 		return a.sub(rest)
+	case "dep":
+		return a.dep(rest)
 	case "pr":
 		return a.pr(rest)
 	}

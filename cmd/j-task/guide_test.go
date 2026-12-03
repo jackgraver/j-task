@@ -10,8 +10,8 @@ import (
 
 // Every command and key flag, ticket type and status must be named in the guide, so adding one without documenting it fails.
 var guideMustMention = []string{
-	"project", "new", "find", "ls", "show", "edit", "status", "rm", "sub", "pr", "guide", "version",
-	"--json", "--here", "--all", "--status", "--type", "--priority", "--title", "--body-file", "--sub", "--base", "--short", "-p",
+	"project", "new", "find", "ls", "show", "edit", "status", "rm", "sub", "dep", "pr", "guide", "version", "ready", "step",
+	"--json", "--here", "--all", "--status", "--type", "--priority", "--title", "--body-file", "--sub", "--base", "--short", "--step", "--force", "--ready", "-p",
 }
 
 func TestGuideMentionsCommandsAndFlags(t *testing.T) {
