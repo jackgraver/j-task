@@ -15,3 +15,13 @@ func TestDecodeLegacyOtherType(t *testing.T) {
 		t.Fatalf("want improvement, got %q", tk.Type)
 	}
 }
+
+func TestDecodeWithoutAreaIsGeneral(t *testing.T) {
+	tk, err := decode([]byte("---\nid: a-1\ntitle: t\ntype: bug\nstatus: triage\npriority: low\n---\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tk.Area != "" || tk.AreaOf() != model.AreaGeneral {
+		t.Fatalf("want general, got %q", tk.AreaOf())
+	}
+}

@@ -27,6 +27,9 @@ matches this version. Prefer asking the tool over trusting remembered details:
 - Order: subtasks complete in numbered steps (a shared step = parallel), and
   a ticket can depend on other tickets (`j-task dep add`). `j-task sub ready <id>`
   lists what can start now. See "Order and dependencies".
+- Areas: a ticket belongs to one area (feature/module) of its project, or
+  `general`. `j-task project area ls` lists them; set `--area` on `new`/`edit`.
+  See "Areas".
 - Found a bug or follow-up while working: file it with `j-task new`, don't
   silently fix unrelated things.
 - Delete only when the user asks: `j-task rm <id>` (permanent) or `j-task sub rm <id.n>`.
@@ -51,6 +54,8 @@ matches this version. Prefer asking the tool over trusting remembered details:
 - A ticket's `depends_on` lists tickets (any project) that must be `done` or
   `cancelled` first. Until then the ticket is blocked: derived, not a status,
   and it lifts by itself.
+- A ticket has one `area`: the feature or module of its project it belongs to
+  (gym, diet, ...), from the project's registered areas. None means `general`.
 - A ticket keeps the user's original words (`request`) separately from the
   description (`body`) you write. Never overwrite the request.
 
@@ -62,7 +67,7 @@ For a `triage` ticket you were asked to pick up:
 2. Research the codebase (and elsewhere if needed). Don't implement.
 3. Write it up so a fresh agent with no other context can act on it:
 
-       j-task edit api-12 --title "Clear title" --type bug --priority high --body-file - <<'EOF'
+       j-task edit api-12 --title "Clear title" --type bug --priority high --area auth --body-file - <<'EOF'
        What and why. Relevant files. Approach. Open questions.
        EOF
        j-task sub add api-12 "First independently-doable step"
@@ -73,7 +78,8 @@ For a `triage` ticket you were asked to pick up:
    another by default; give subtasks that can run in parallel the same step
    (`--step n`, see "Order and dependencies"). If another ticket must land
    first, `j-task dep add api-12 <that id>`. Fix the type if the request was
-   mislabelled.
+   mislabelled. Set the area from `j-task project area ls`; use `general`
+   when none fits, and ask the user before adding a new area.
 5. For a `research` ticket the deliverable is the description itself: put the
    findings and a recommendation in the body, then set it `done`. It normally
    has no PR.
@@ -102,13 +108,32 @@ For a `triage` ticket you were asked to pick up:
     j-task new "rough description of the thing" -p api --type bug --priority high
 
 The ticket starts as `triage`. The title defaults to the first line of the
-request. Use `--title` for a better one.
+request. Use `--title` for a better one. Add `--area <a>` when the area is
+obvious; otherwise it is `general` until the write-up sets it.
 
 ## Projects
 
     j-task project add api ~/Projects/api   # register a repo so cwd inference works
     j-task project ls
     j-task project rm api                   # unregisters; tickets stay on disk
+
+## Areas
+
+An area groups a project's tickets by feature or module. Each project
+registers its own areas; `general` is built in and is what a ticket without
+one shows. Area commands take the project from the cwd, or `-p`.
+
+    j-task project area ls                  # areas with open-ticket counts (--json)
+    j-task project area add gym diet        # register areas (lowercase, hyphens)
+    j-task project area rm gym              # refused while tickets use it
+    j-task project area rm gym --force      # ...or move those tickets to general
+    j-task edit api-12 --area gym           # --area general clears it
+    j-task ls --area gym                    # --area general: tickets with none
+
+- `new`/`edit` refuse an area the project hasn't registered and list the known
+  ones. Reuse an existing area; don't register near-duplicates.
+- `ls` has an AREA column, `show` prints the area, `find` matches area words,
+  and `--json` reports `general` for tickets with none.
 
 ## Order and dependencies
 
@@ -136,10 +161,10 @@ request. Use `--title` for a better one.
 ## Commands
 
 - `find`: locate a ticket by words (`-p`, `--here`, `--all`, `-n`).
-- `ls`, `show`, `new`, `edit`, `status`, `rm`: tickets (see above; `--json` on `ls`/`show`; `--ready` on `ls`).
+- `ls`, `show`, `new`, `edit`, `status`, `rm`: tickets (see above; `--json` on `ls`/`show`; `--ready` on `ls`; `--area` on `ls`/`new`/`edit`).
 - `sub add|start|done|todo|step|note|rm|ready`: subtasks (`--step` on add, `--force` on start/done).
 - `dep add|rm`: ticket dependencies.
 - `pr add|state|rm`: pull requests and stacks.
-- `project add|ls|rm`: registered repos.
+- `project add|ls|rm`: registered repos; `project area add|ls|rm`: their areas.
 - `version`: the commit this binary was built from.
 - `guide`: this guide (`--short` for the summary).

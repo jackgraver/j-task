@@ -23,7 +23,7 @@ const usage = `j-task - tickets across all your projects (CLI + agent focused)
 
 Usage: j-task <command> [args]
 
-  project add|ls|rm   register the repos tickets belong to
+  project add|ls|rm|area   register repos, and the areas (features) their tickets group into
   new <request>       create a ticket (status: triage) from a rough request
   ls                  list tickets across projects
   find <words>        find a ticket by description (compact output)

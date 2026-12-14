@@ -3,6 +3,7 @@
 package model
 
 import (
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strconv"
@@ -104,14 +105,16 @@ type PR struct {
 }
 
 type Ticket struct {
-	ID       string    `yaml:"id" json:"id"` // <project>-<number>
-	Project  string    `yaml:"-" json:"project"`
-	Title    string    `yaml:"title" json:"title"`
-	Type     Type      `yaml:"type" json:"type"`
-	Status   Status    `yaml:"status" json:"status"`
-	Priority Priority  `yaml:"priority" json:"priority"`
-	Created  time.Time `yaml:"created" json:"created"`
-	Updated  time.Time `yaml:"updated" json:"updated"`
+	ID       string   `yaml:"id" json:"id"` // <project>-<number>
+	Project  string   `yaml:"-" json:"project"`
+	Title    string   `yaml:"title" json:"title"`
+	Type     Type     `yaml:"type" json:"type"`
+	Status   Status   `yaml:"status" json:"status"`
+	Priority Priority `yaml:"priority" json:"priority"`
+	// Area is the project's feature or module; empty means AreaGeneral.
+	Area    string    `yaml:"area,omitempty" json:"area"`
+	Created time.Time `yaml:"created" json:"created"`
+	Updated time.Time `yaml:"updated" json:"updated"`
 	// Request is the user's original words, preserved verbatim. Body is the
 	// description written up (usually by an agent) after research.
 	Request string `yaml:"request,omitempty" json:"request,omitempty"`
@@ -243,6 +246,32 @@ func ParseSubtaskID(id string) (string, int, error) {
 type Project struct {
 	Name string `yaml:"name" json:"name"`
 	Path string `yaml:"path" json:"path"` // repo root; used to infer the project from cwd
+	// Areas are the names a ticket's Area may take, besides AreaGeneral.
+	Areas []string `yaml:"areas,omitempty" json:"areas,omitempty"`
+}
+
+// AreaGeneral is the area of a ticket that has none. It is never stored.
+const AreaGeneral = "general"
+
+// AreaOf returns the ticket's area, AreaGeneral when unset.
+func (t *Ticket) AreaOf() string {
+	if t.Area == "" {
+		return AreaGeneral
+	}
+	return t.Area
+}
+
+// MarshalJSON reports an unset area as AreaGeneral, as the CLI shows it.
+func (t Ticket) MarshalJSON() ([]byte, error) {
+	type plain Ticket
+	p := plain(t)
+	p.Area = t.AreaOf()
+	return json.Marshal(p)
+}
+
+// HasArea reports whether area may be used on the project's tickets.
+func (p Project) HasArea(area string) bool {
+	return area == AreaGeneral || contains(p.Areas, area)
 }
 
 func contains[T comparable](xs []T, x T) bool {
