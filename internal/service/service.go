@@ -104,17 +104,154 @@ func (s *Service) ProjectForDir(dir string) (string, error) {
 	return "", nil
 }
 
-func (s *Service) requireProject(name string) error {
+func (s *Service) project(name string) (model.Project, error) {
 	ps, err := s.Store.Projects()
 	if err != nil {
-		return err
+		return model.Project{}, err
 	}
 	for _, p := range ps {
 		if p.Name == name {
-			return nil
+			return p, nil
 		}
 	}
-	return fmt.Errorf("unknown project %q (register it with: j-task project add %s <path>)", name, name)
+	return model.Project{}, fmt.Errorf("unknown project %q (register it with: j-task project add %s <path>)", name, name)
+}
+
+// ---- areas ----
+
+// checkArea validates area for a ticket in project and returns the value to
+// store: "" for AreaGeneral.
+func (s *Service) checkArea(project, area string) (string, error) {
+	if area == "" || area == model.AreaGeneral {
+		return "", nil
+	}
+	p, err := s.project(project)
+	if err != nil {
+		return "", err
+	}
+	if !p.HasArea(area) {
+		known := strings.Join(append([]string{model.AreaGeneral}, p.Areas...), ", ")
+		return "", fmt.Errorf("project %s has no area %q (known: %s; add one with: j-task project area add %s %s)",
+			project, area, known, project, area)
+	}
+	return area, nil
+}
+
+// updateProject applies fn to a registered project under the store lock.
+func (s *Service) updateProject(name, msg string, fn func(*model.Project) error) error {
+	return s.Store.WithLock(msg, func() error {
+		ps, err := s.Store.Projects()
+		if err != nil {
+			return err
+		}
+		for i := range ps {
+			if ps[i].Name == name {
+				if err := fn(&ps[i]); err != nil {
+					return err
+				}
+				return s.Store.SaveProjects(ps)
+			}
+		}
+		return fmt.Errorf("unknown project %q", name)
+	})
+}
+
+// AddArea registers an area that the project's tickets may use.
+func (s *Service) AddArea(project, area string) error {
+	if !projectName.MatchString(area) {
+		return fmt.Errorf("invalid area name %q (lowercase letters, digits, hyphens)", area)
+	}
+	if area == model.AreaGeneral {
+		return fmt.Errorf("%q is built in", model.AreaGeneral)
+	}
+	return s.updateProject(project, "add area "+area+" to "+project, func(p *model.Project) error {
+		if p.HasArea(area) {
+			return fmt.Errorf("project %s already has area %q", project, area)
+		}
+		p.Areas = append(p.Areas, area)
+		sort.Strings(p.Areas)
+		return nil
+	})
+}
+
+// RemoveArea unregisters an area. It is refused while tickets use it, unless
+// force is set, which moves those tickets to AreaGeneral.
+func (s *Service) RemoveArea(project, area string, force bool) error {
+	if area == model.AreaGeneral {
+		return fmt.Errorf("%q is built in", model.AreaGeneral)
+	}
+	return s.updateProject(project, "remove area "+area+" from "+project, func(p *model.Project) error {
+		keep := without(p.Areas, area)
+		if len(keep) == len(p.Areas) {
+			return fmt.Errorf("project %s has no area %q", project, area)
+		}
+		ts, err := s.Store.ListTickets(project)
+		if err != nil {
+			return err
+		}
+		var using []*model.Ticket
+		for _, t := range ts {
+			if t.Area == area {
+				using = append(using, t)
+			}
+		}
+		if len(using) > 0 && !force {
+			ids := make([]string, len(using))
+			for i, t := range using {
+				ids[i] = t.ID
+			}
+			return fmt.Errorf("area %q is used by %s; move them first, or use --force to make them %s",
+				area, strings.Join(ids, ", "), model.AreaGeneral)
+		}
+		for _, t := range using {
+			t.Area = ""
+			t.Updated = s.Now().UTC()
+			if err := s.Store.SaveTicket(t); err != nil {
+				return err
+			}
+		}
+		p.Areas = keep
+		return nil
+	})
+}
+
+// AreaCount is an area with how many open tickets use it.
+type AreaCount struct {
+	Area string `json:"area"`
+	Open int    `json:"open"`
+}
+
+// Areas lists the project's areas, AreaGeneral first, with open-ticket counts.
+// An area a ticket still names but the project no longer registers is listed
+// too, so nothing goes missing from the totals.
+func (s *Service) Areas(project string) ([]AreaCount, error) {
+	p, err := s.project(project)
+	if err != nil {
+		return nil, err
+	}
+	ts, err := s.Store.ListTickets(project)
+	if err != nil {
+		return nil, err
+	}
+	open := map[string]int{}
+	for _, t := range ts {
+		if t.Status.Open() {
+			open[t.AreaOf()]++
+		}
+	}
+	names := append([]string{model.AreaGeneral}, p.Areas...)
+	var stale []string
+	for a := range open {
+		if !p.HasArea(a) {
+			stale = append(stale, a)
+		}
+	}
+	sort.Strings(stale)
+	out := make([]AreaCount, 0, len(names)+len(stale))
+	for _, a := range append(names, stale...) {
+		out = append(out, AreaCount{Area: a, Open: open[a]})
+	}
+	return out, nil
 }
 
 // ---- tickets ----
@@ -125,11 +262,16 @@ type CreateInput struct {
 	Title    string // defaults to a trimmed first line of Request
 	Type     model.Type
 	Priority model.Priority
+	Area     string // empty or "general": no area
 	Body     string
 }
 
 func (s *Service) CreateTicket(in CreateInput) (*model.Ticket, error) {
-	if err := s.requireProject(in.Project); err != nil {
+	if _, err := s.project(in.Project); err != nil {
+		return nil, err
+	}
+	area, err := s.checkArea(in.Project, in.Area)
+	if err != nil {
 		return nil, err
 	}
 	if in.Title == "" {
@@ -151,7 +293,7 @@ func (s *Service) CreateTicket(in CreateInput) (*model.Ticket, error) {
 		return nil, fmt.Errorf("invalid priority %q (one of %v)", in.Priority, model.Priorities)
 	}
 	var t *model.Ticket
-	err := s.Store.WithLock("new ticket in "+in.Project, func() error {
+	err = s.Store.WithLock("new ticket in "+in.Project, func() error {
 		n, err := s.Store.NextNumber(in.Project)
 		if err != nil {
 			return err
@@ -160,7 +302,7 @@ func (s *Service) CreateTicket(in CreateInput) (*model.Ticket, error) {
 		t = &model.Ticket{
 			ID: model.FormatID(in.Project, n), Project: in.Project,
 			Title: in.Title, Type: in.Type, Status: model.StatusTriage, Priority: in.Priority,
-			Created: now, Updated: now, Request: in.Request, Body: in.Body,
+			Area: area, Created: now, Updated: now, Request: in.Request, Body: in.Body,
 		}
 		return s.Store.SaveTicket(t)
 	})
@@ -250,6 +392,7 @@ type Filter struct {
 	Type      model.Type   // empty: any
 	AllStates bool         // include done/cancelled when Status is empty
 	Ready     bool         // hide tickets blocked by open dependencies
+	Area      string       // empty: any; "general" matches tickets with no area
 }
 
 // ListTickets returns matching tickets sorted by priority, then most recently
@@ -281,6 +424,9 @@ func (s *Service) ListTickets(f Filter) ([]*model.Ticket, error) {
 		if f.Type != "" && t.Type != f.Type {
 			continue
 		}
+		if f.Area != "" && t.AreaOf() != f.Area {
+			continue
+		}
 		out = append(out, t)
 	}
 	sort.SliceStable(out, func(i, j int) bool {
@@ -293,7 +439,7 @@ func (s *Service) ListTickets(f Filter) ([]*model.Ticket, error) {
 }
 
 // Find returns tickets matching every word of query (case-insensitive) in the
-// title, original request or description, best matches first: words found in
+// title, area, original request or description, best matches first: words found in
 // the title rank above words found only elsewhere.
 func (s *Service) Find(query string, f Filter) ([]*model.Ticket, error) {
 	words := strings.Fields(strings.ToLower(query))
@@ -311,7 +457,7 @@ func (s *Service) Find(query string, f Filter) ([]*model.Ticket, error) {
 	var hits []hit
 	for _, t := range ts {
 		title := strings.ToLower(t.Title)
-		rest := strings.ToLower(t.Request + "\n" + t.Body)
+		rest := strings.ToLower(t.Area + "\n" + t.Request + "\n" + t.Body)
 		score := 0
 		for _, w := range words {
 			switch {
@@ -344,6 +490,7 @@ type Patch struct {
 	Type     *model.Type
 	Status   *model.Status
 	Priority *model.Priority
+	Area     *string // "" or "general" clears it
 	Body     *string
 }
 
@@ -393,6 +540,13 @@ func (s *Service) Patch(id string, p Patch) (*model.Ticket, error) {
 				return fmt.Errorf("invalid priority %q (one of %v)", *p.Priority, model.Priorities)
 			}
 			t.Priority = *p.Priority
+		}
+		if p.Area != nil {
+			a, err := s.checkArea(t.Project, *p.Area)
+			if err != nil {
+				return err
+			}
+			t.Area = a
 		}
 		if p.Body != nil {
 			t.Body = *p.Body
