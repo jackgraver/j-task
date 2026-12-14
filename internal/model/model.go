@@ -111,8 +111,7 @@ type Ticket struct {
 	Type     Type     `yaml:"type" json:"type"`
 	Status   Status   `yaml:"status" json:"status"`
 	Priority Priority `yaml:"priority" json:"priority"`
-	// Area is the feature or module of the project the ticket belongs to;
-	// empty means AreaGeneral. See Project.Areas.
+	// Area is the project's feature or module; empty means AreaGeneral.
 	Area    string    `yaml:"area,omitempty" json:"area"`
 	Created time.Time `yaml:"created" json:"created"`
 	Updated time.Time `yaml:"updated" json:"updated"`

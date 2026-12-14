@@ -137,7 +137,8 @@ func (s *Service) checkArea(project, area string) (string, error) {
 	return area, nil
 }
 
-// updateProject applies fn to a registered project under the store lock.
+// updateProject applies fn to one project's entry and rewrites projects.yaml
+// under the store lock.
 func (s *Service) updateProject(name, msg string, fn func(*model.Project) error) error {
 	return s.Store.WithLock(msg, func() error {
 		ps, err := s.Store.Projects()
@@ -439,8 +440,8 @@ func (s *Service) ListTickets(f Filter) ([]*model.Ticket, error) {
 }
 
 // Find returns tickets matching every word of query (case-insensitive) in the
-// title, area, original request or description, best matches first: words found in
-// the title rank above words found only elsewhere.
+// title, area, original request or description, best matches first: words
+// found in the title rank above words found only elsewhere.
 func (s *Service) Find(query string, f Filter) ([]*model.Ticket, error) {
 	words := strings.Fields(strings.ToLower(query))
 	if len(words) == 0 {
