@@ -23,7 +23,7 @@ func (a *app) printJSON(v any) error {
 
 func (a *app) project(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: j-task project add <name> [path] | ls | rm <name>")
+		return errors.New("usage: j-task project add <name> [path] | ls | rm <name> | area add|ls|rm")
 	}
 	switch args[0] {
 	case "add":
@@ -48,7 +48,11 @@ func (a *app) project(args []string) error {
 			return err
 		}
 		for _, p := range ps {
-			fmt.Fprintf(a.out, "%s\t%s\n", p.Name, p.Path)
+			line := p.Name + "\t" + p.Path
+			if len(p.Areas) > 0 {
+				line += "\tareas: " + strings.Join(p.Areas, ", ")
+			}
+			fmt.Fprintln(a.out, line)
 		}
 		return nil
 	case "rm":
@@ -60,8 +64,60 @@ func (a *app) project(args []string) error {
 		}
 		fmt.Fprintf(a.out, "removed project %s (its tickets are kept on disk)\n", args[1])
 		return nil
+	case "area", "areas":
+		return a.area(args[1:])
 	}
 	return fmt.Errorf("unknown project command %q", args[0])
+}
+
+func (a *app) area(args []string) error {
+	const usage = "usage: j-task project area add <area> | ls [--json] | rm <area> [--force]  (project from cwd, or -p)"
+	if len(args) == 0 {
+		return errors.New(usage)
+	}
+	fs := flag.NewFlagSet("project area "+args[0], flag.ContinueOnError)
+	proj := fs.String("p", "", "project (default: inferred from cwd)")
+	force := fs.Bool("force", false, "rm: move tickets using the area to general")
+	asJSON := fs.Bool("json", false, "ls: JSON output")
+	pos, err := parse(fs, args[1:])
+	if err != nil {
+		return err
+	}
+	project, err := a.resolveProject(*proj)
+	if err != nil {
+		return err
+	}
+	switch {
+	case args[0] == "add" && len(pos) > 0:
+		for _, ar := range pos {
+			if err := a.svc.AddArea(project, ar); err != nil {
+				return err
+			}
+			fmt.Fprintf(a.out, "added area %s to %s\n", ar, project)
+		}
+		return nil
+	case (args[0] == "ls" || args[0] == "list") && len(pos) == 0:
+		cs, err := a.svc.Areas(project)
+		if err != nil {
+			return err
+		}
+		if *asJSON {
+			return a.printJSON(cs)
+		}
+		w := tabwriter.NewWriter(a.out, 0, 4, 2, ' ', 0)
+		fmt.Fprintln(w, "AREA\tOPEN")
+		for _, c := range cs {
+			fmt.Fprintf(w, "%s\t%d\n", c.Area, c.Open)
+		}
+		return w.Flush()
+	case args[0] == "rm" && len(pos) == 1:
+		if err := a.svc.RemoveArea(project, pos[0], *force); err != nil {
+			return err
+		}
+		fmt.Fprintf(a.out, "removed area %s from %s\n", pos[0], project)
+		return nil
+	}
+	return errors.New(usage)
 }
 
 // ---- new ----
@@ -72,6 +128,7 @@ func (a *app) new(args []string) error {
 	title := fs.String("title", "", "title (default: first line of the request)")
 	typ := fs.String("type", "", "one of: feature bug improvement chore refactor research docs test (default feature)")
 	prio := fs.String("priority", "", "urgent|high|medium|low (default medium)")
+	area := fs.String("area", "", "the project's area this belongs to (default general; see j-task project area ls)")
 	body := fs.String("body", "", "description")
 	bodyFile := fs.String("body-file", "", "read description from file, or - for stdin")
 	pos, err := parse(fs, args)
@@ -79,7 +136,7 @@ func (a *app) new(args []string) error {
 		return err
 	}
 	if len(pos) == 0 {
-		return errors.New(`usage: j-task new "<rough request>" [-p project] [--type bug] [--priority high]`)
+		return errors.New(`usage: j-task new "<rough request>" [-p project] [--type bug] [--priority high] [--area a]`)
 	}
 	project, err := a.resolveProject(*proj)
 	if err != nil {
@@ -91,7 +148,7 @@ func (a *app) new(args []string) error {
 	}
 	in := service.CreateInput{
 		Project: project, Request: strings.Join(pos, " "), Title: *title,
-		Type: model.Type(*typ), Priority: model.Priority(*prio),
+		Type: model.Type(*typ), Priority: model.Priority(*prio), Area: *area,
 	}
 	if b != nil {
 		in.Body = *b
@@ -114,11 +171,12 @@ func (a *app) ls(args []string) error {
 	typ := fs.String("type", "", "only this type")
 	all := fs.Bool("all", false, "include done and cancelled")
 	ready := fs.Bool("ready", false, "hide tickets blocked by open dependencies")
+	area := fs.String("area", "", "only this area (general: tickets with none)")
 	asJSON := fs.Bool("json", false, "JSON output")
 	if _, err := parse(fs, args); err != nil {
 		return err
 	}
-	f := service.Filter{Project: *proj, Status: model.Status(*status), Type: model.Type(*typ), AllStates: *all, Ready: *ready}
+	f := service.Filter{Project: *proj, Status: model.Status(*status), Type: model.Type(*typ), AllStates: *all, Ready: *ready, Area: *area}
 	if *here {
 		p, err := a.resolveProject(*proj)
 		if err != nil {
@@ -141,7 +199,7 @@ func (a *app) ls(args []string) error {
 		return nil
 	}
 	w := tabwriter.NewWriter(a.out, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "ID\tPRIO\tSTATUS\tTYPE\tSUB\tPRS\tTITLE")
+	fmt.Fprintln(w, "ID\tPRIO\tSTATUS\tTYPE\tAREA\tSUB\tPRS\tTITLE")
 	for _, t := range ts {
 		done, total := t.SubtaskProgress()
 		sub := "-"
@@ -152,7 +210,7 @@ func (a *app) ls(args []string) error {
 		if len(t.BlockedBy) > 0 {
 			status += " (blocked)"
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%d\t%s\n", t.ID, t.Priority, status, t.Type, sub, len(t.PRs), t.Title)
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%d\t%s\n", t.ID, t.Priority, status, t.Type, t.AreaOf(), sub, len(t.PRs), t.Title)
 	}
 	return w.Flush()
 }
@@ -218,7 +276,7 @@ func (a *app) show(args []string) error {
 		return a.printJSON(t)
 	}
 	fmt.Fprintf(a.out, "%s  %s\n", t.ID, t.Title)
-	fmt.Fprintf(a.out, "type: %s   status: %s   priority: %s\n", t.Type, t.Status, t.Priority)
+	fmt.Fprintf(a.out, "type: %s   status: %s   priority: %s   area: %s\n", t.Type, t.Status, t.Priority, t.AreaOf())
 	fmt.Fprintf(a.out, "created: %s   updated: %s\n", t.Created.Local().Format("2006-01-02 15:04"), t.Updated.Local().Format("2006-01-02 15:04"))
 	if len(t.DependsOn) > 0 {
 		fmt.Fprintf(a.out, "depends on: %s\n", strings.Join(t.DependsOn, ", "))
@@ -273,6 +331,7 @@ func (a *app) edit(args []string) error {
 	title := fs.String("title", "", "new title")
 	typ := fs.String("type", "", "feature|bug|improvement|chore|refactor|research|docs|test")
 	prio := fs.String("priority", "", "urgent|high|medium|low")
+	area := fs.String("area", "", "the project's area (general clears it)")
 	status := fs.String("status", "", "triage|ready|in-progress|review|done|cancelled")
 	body := fs.String("body", "", "replace description")
 	bodyFile := fs.String("body-file", "", "replace description from file, or - for stdin")
@@ -281,7 +340,7 @@ func (a *app) edit(args []string) error {
 		return err
 	}
 	if len(pos) != 1 {
-		return errors.New("usage: j-task edit <id> [--title ..] [--type ..] [--priority ..] [--status ..] [--body ..|--body-file ..|-]")
+		return errors.New("usage: j-task edit <id> [--title ..] [--type ..] [--priority ..] [--area ..] [--status ..] [--body ..|--body-file ..|-]")
 	}
 	var p service.Patch
 	fs.Visit(func(f *flag.Flag) {
@@ -297,6 +356,8 @@ func (a *app) edit(args []string) error {
 		case "status":
 			v := model.Status(*status)
 			p.Status = &v
+		case "area":
+			p.Area = area
 		}
 	})
 	if p.Body, err = a.readBody(*body, *bodyFile); err != nil {

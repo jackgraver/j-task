@@ -131,8 +131,8 @@ func (s *Service) checkArea(project, area string) (string, error) {
 	}
 	if !p.HasArea(area) {
 		known := strings.Join(append([]string{model.AreaGeneral}, p.Areas...), ", ")
-		return "", fmt.Errorf("project %s has no area %q (known: %s; add one with: j-task project area add %s %s)",
-			project, area, known, project, area)
+		return "", fmt.Errorf("project %s has no area %q (known: %s; add one with: j-task project area add %s -p %s)",
+			project, area, known, area, project)
 	}
 	return area, nil
 }

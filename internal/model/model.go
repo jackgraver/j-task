@@ -3,6 +3,7 @@
 package model
 
 import (
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strconv"
@@ -259,6 +260,14 @@ func (t *Ticket) AreaOf() string {
 		return AreaGeneral
 	}
 	return t.Area
+}
+
+// MarshalJSON reports an unset area as AreaGeneral, as the CLI shows it.
+func (t Ticket) MarshalJSON() ([]byte, error) {
+	type plain Ticket
+	p := plain(t)
+	p.Area = t.AreaOf()
+	return json.Marshal(p)
 }
 
 // HasArea reports whether area may be used on the project's tickets.
