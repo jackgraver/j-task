@@ -432,6 +432,20 @@ func cmdShow(inv *invocation, o *jsonFlag) error {
 			fmt.Fprintln(inv.Stdout, line)
 		}
 	}
+	if len(t.Sessions) > 0 {
+		fmt.Fprintln(inv.Stdout, "\nSessions:")
+		for _, s := range t.Sessions {
+			line := "  " + s.ID
+			for i, n := range s.Subtasks {
+				sep := ", "
+				if i == 0 {
+					sep = " for "
+				}
+				line += fmt.Sprintf("%s%s.%d", sep, t.ID, n)
+			}
+			fmt.Fprintln(inv.Stdout, line)
+		}
+	}
 	return nil
 }
 
@@ -514,7 +528,11 @@ func cmdSubAdd(inv *invocation, o *subAddOpts) error {
 
 func cmdSubStart(inv *invocation, o *forceFlag) error {
 	return inv.updateSubtask(func(id string, n int) (*model.Ticket, error) {
-		return inv.svc.SetSubtaskStatus(id, n, model.SubtaskInProgress, o.Force)
+		t, err := inv.svc.SetSubtaskStatus(id, n, model.SubtaskInProgress, o.Force)
+		if session := currentSession(); err == nil && session != "" {
+			return inv.svc.LinkSession(id, n, session)
+		}
+		return t, err
 	})
 }
 
@@ -666,5 +684,38 @@ func cmdPRRm(inv *invocation, _ *noOpts) error {
 		return err
 	}
 	fmt.Fprintf(inv.Stdout, "unlinked PR from %s\n", inv.Args[0])
+	return nil
+}
+
+// ---- session ----
+
+// currentSession is the OpenCode session whose agent is running j-task, or ""
+// when a person runs it.
+func currentSession() string { return os.Getenv("OPENCODE_SESSION_ID") }
+
+func cmdSessionAdd(inv *invocation, _ *noOpts) error {
+	return inv.updateSession("linked %s to %s\n", inv.svc.LinkSession)
+}
+
+func cmdSessionRm(inv *invocation, _ *noOpts) error {
+	return inv.updateSession("unlinked %s from %s\n", inv.svc.UnlinkSession)
+}
+
+func (inv *invocation) updateSession(done string, update func(id string, n int, session string) (*model.Ticket, error)) error {
+	id, n, err := model.ParseSubtaskID(inv.Args[0])
+	if err != nil {
+		return cli.UsageError(err)
+	}
+	session := currentSession()
+	if len(inv.Args) > 1 {
+		session = inv.Args[1]
+	}
+	if session == "" {
+		return cli.UsageError(errors.New("not running in an OpenCode session: pass the session's id"))
+	}
+	if _, err := update(id, n, session); err != nil {
+		return err
+	}
+	fmt.Fprintf(inv.Stdout, done, session, inv.Args[0])
 	return nil
 }

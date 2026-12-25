@@ -4,7 +4,7 @@ A small CLI-first, agent-friendly ticket tracker that spans all your projects.
 Tickets (features, bugs, improvements) have a description, priority, an area
 (the feature or module of the project they belong to), ordered
 subtasks (steps; a shared step runs in parallel), dependencies on other tickets and
-linked PRs (including stacked PRs). The intended flow: you file a rough request,
+linked PRs (including stacked PRs) and the OpenCode sessions working on it. The intended flow: you file a rough request,
 an agent researches and writes it up with subtasks, then other agents are told
 "check ticket api-12, you are working on subtask 2". `j-task guide` is the
 agent-facing manual.

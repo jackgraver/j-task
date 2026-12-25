@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -558,8 +559,8 @@ func (s *Service) SetSubtaskNotes(id string, n int, notes string) (*model.Ticket
 	})
 }
 
-// RemoveSubtask deletes a subtask. Other subtasks keep their numbers; PRs that
-// pointed at it stay linked to the ticket but lose their subtask.
+// RemoveSubtask deletes a subtask. Other subtasks keep their numbers; PRs and
+// sessions that pointed at it stay linked to the ticket but lose their subtask.
 func (s *Service) RemoveSubtask(id string, n int) (*model.Ticket, error) {
 	return s.Update(id, "remove subtask from", func(t *model.Ticket) error {
 		for i := range t.Subtasks {
@@ -569,6 +570,9 @@ func (s *Service) RemoveSubtask(id string, n int) (*model.Ticket, error) {
 					if t.PRs[j].Subtask == n {
 						t.PRs[j].Subtask = 0
 					}
+				}
+				for j := range t.Sessions {
+					t.Sessions[j].Subtasks = withoutSubtask(t.Sessions[j].Subtasks, n)
 				}
 				return nil
 			}
@@ -716,4 +720,58 @@ func (s *Service) RemovePR(id, url string) (*model.Ticket, error) {
 		}
 		return fmt.Errorf("PR %s is not linked to %s", url, id)
 	})
+}
+
+// ---- sessions ----
+
+// LinkSession records that a session works on a ticket, or on its subtask n
+// when n isn't 0. Linking again adds to what is there.
+func (s *Service) LinkSession(id string, n int, session string) (*model.Ticket, error) {
+	if !validSession(session) {
+		return nil, fmt.Errorf("invalid session id %q (want ses_...)", session)
+	}
+	return s.Update(id, "link session to", func(t *model.Ticket) error {
+		if n != 0 && t.Subtask(n) == nil {
+			return fmt.Errorf("%s has no subtask %d", id, n)
+		}
+		i := slices.IndexFunc(t.Sessions, func(o model.Session) bool { return o.ID == session })
+		if i < 0 {
+			t.Sessions = append(t.Sessions, model.Session{ID: session})
+			i = len(t.Sessions) - 1
+		}
+		if link := &t.Sessions[i]; n != 0 && !slices.Contains(link.Subtasks, n) {
+			link.Subtasks = append(link.Subtasks, n)
+			slices.Sort(link.Subtasks)
+		}
+		return nil
+	})
+}
+
+// UnlinkSession takes a session off a ticket, or only off its subtask n when n
+// isn't 0.
+func (s *Service) UnlinkSession(id string, n int, session string) (*model.Ticket, error) {
+	return s.Update(id, "unlink session from", func(t *model.Ticket) error {
+		i := slices.IndexFunc(t.Sessions, func(o model.Session) bool { return o.ID == session })
+		if i < 0 {
+			return fmt.Errorf("session %s is not linked to %s", session, id)
+		}
+		if n == 0 {
+			t.Sessions = slices.Delete(t.Sessions, i, i+1)
+			return nil
+		}
+		link := &t.Sessions[i]
+		if !slices.Contains(link.Subtasks, n) {
+			return fmt.Errorf("session %s is not linked to %s.%d", session, id, n)
+		}
+		link.Subtasks = withoutSubtask(link.Subtasks, n)
+		return nil
+	})
+}
+
+func validSession(id string) bool {
+	return strings.HasPrefix(id, "ses_") && !strings.ContainsAny(id, " \t\r\n")
+}
+
+func withoutSubtask(ns []int, n int) []int {
+	return slices.DeleteFunc(ns, func(o int) bool { return o == n })
 }

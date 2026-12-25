@@ -2,7 +2,7 @@
 
 j-task tracks tickets across all of the user's projects in one place
 (`~/.j-task`). A ticket has a type, status, priority, a description, subtasks
-and linked PRs. This guide is compiled into the binary you are running, so it
+and linked PRs and sessions. This guide is compiled into the binary you are running, so it
 matches this version. Prefer asking the tool over trusting remembered details:
 `j-task <command> -h`, `j-task ls`, `j-task show <id>`.
 
@@ -26,6 +26,9 @@ matches this version. Prefer asking the tool over trusting remembered details:
 - Told "check api-12, you are working on subtask 2": read the whole ticket,
   `j-task sub start api-12.2`, do only that subtask, link the PR, `j-task sub done api-12.2`.
   See "Working a subtask".
+- Working on a ticket without starting a subtask (or writing one up): run
+  `j-task session add api-12` first, so the user can see which session is on it.
+  `sub start` does this by itself. See "Sessions".
 - Order: subtasks complete in numbered steps (a shared step = parallel), and
   a ticket can depend on other tickets (`j-task dep add`). `j-task sub ready <id>`
   lists what can start now. See "Order and dependencies".
@@ -65,7 +68,7 @@ matches this version. Prefer asking the tool over trusting remembered details:
 
 For a `triage` ticket you were asked to pick up:
 
-1. `j-task show api-12 --json` and read the request.
+1. `j-task show api-12 --json` and read the request, then `j-task session add api-12`.
 2. Research the codebase (and elsewhere if needed). Don't implement.
 3. Write it up so a fresh agent with no other context can act on it:
 
@@ -104,6 +107,23 @@ For a `triage` ticket you were asked to pick up:
   updates a PR's state; `j-task pr rm api-12 <url>` unlinks one.
 - When the last subtask is done and the PRs are open, `j-task status api-12 review`;
   when merged, `j-task status api-12 done`.
+
+## Sessions
+
+A ticket lists the OpenCode sessions working on it. The user's app shows what
+each is doing next to the ticket.
+
+    j-task session add api-12               # the session you are in
+    j-task session add api-12.2             # ...for one subtask
+    j-task session add api-12 ses_...       # another session
+    j-task session rm api-12                # unlink it from the ticket
+    j-task session rm api-12.2              # only from the subtask
+
+- `sub start` links the session you are in to that subtask.
+- Your session comes from `$OPENCODE_SESSION_ID`, which OpenCode sets. Without
+  it, pass the id.
+- Keep the link when the work is done; it shows where the work happened.
+  Unlink only what was linked by mistake.
 
 ## Creating tickets
 

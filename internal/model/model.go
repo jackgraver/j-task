@@ -134,6 +134,13 @@ func (t *Ticket) PRState() PRState {
 	return sum
 }
 
+// Session links an OpenCode session that works on a ticket, along with the
+// subtasks it has taken on (none when it works on the ticket as a whole).
+type Session struct {
+	ID       string `yaml:"id" json:"id"`
+	Subtasks []int  `yaml:"subtasks,omitempty" json:"subtasks,omitempty"`
+}
+
 type Ticket struct {
 	ID       string   `yaml:"id" json:"id"` // <project>-<number>
 	Project  string   `yaml:"-" json:"project"`
@@ -153,6 +160,7 @@ type Ticket struct {
 	DependsOn []string  `yaml:"depends_on,omitempty" json:"depends_on,omitempty"`
 	Subtasks  []Subtask `yaml:"subtasks,omitempty" json:"subtasks,omitempty"`
 	PRs       []PR      `yaml:"prs,omitempty" json:"prs,omitempty"`
+	Sessions  []Session `yaml:"sessions,omitempty" json:"sessions,omitempty"`
 	Body      string    `yaml:"-" json:"body"`
 	// BlockedBy is derived, never stored: the DependsOn tickets still open.
 	BlockedBy []string `yaml:"-" json:"blocked_by,omitempty"`

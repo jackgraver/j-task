@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -38,6 +39,7 @@ func newHome(t *testing.T) {
 	t.Helper()
 	t.Setenv("J_TASK_HOME", filepath.Join(t.TempDir(), "home"))
 	t.Setenv("J_TASK_NO_GIT", "1")
+	t.Setenv("OPENCODE_SESSION_ID", "")
 	runOK(t, "project", "add", "api", t.TempDir())
 }
 
@@ -183,6 +185,50 @@ func TestLsOutput(t *testing.T) {
 		_, stderr, code := run(t, append([]string{"ls"}, strings.Fields(args)...)...)
 		if code != 1 || !strings.Contains(stderr, "known: ") {
 			t.Errorf("ls %s: exit %d, %q", args, code, stderr)
+		}
+	}
+}
+
+func TestSessions(t *testing.T) {
+	newHome(t)
+	runOK(t, "new", "x", "-p", "api")
+	runOK(t, "sub", "add", "api-1", "a")
+	runOK(t, "sub", "add", "api-1", "b", "--step", "1")
+
+	if _, _, code := run(t, "session", "add", "api-1"); code != 2 {
+		t.Errorf("outside a session: exit %d, want 2", code)
+	}
+	runOK(t, "sub", "start", "api-1.1")
+	if got := show(t, "api-1").Sessions; len(got) != 0 {
+		t.Errorf("a person starting a subtask linked %+v", got)
+	}
+
+	t.Setenv("OPENCODE_SESSION_ID", "ses_a")
+	runOK(t, "session", "add", "api-1")
+	runOK(t, "sub", "start", "api-1.2")
+	runOK(t, "session", "add", "api-1.1")
+	runOK(t, "session", "add", "api-1.1")
+	runOK(t, "session", "add", "api-1", "ses_b")
+	want := []model.Session{{ID: "ses_a", Subtasks: []int{1, 2}}, {ID: "ses_b"}}
+	if got := show(t, "api-1").Sessions; !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+	if out := runOK(t, "show", "api-1"); !strings.Contains(out, "ses_a for api-1.1, api-1.2\n  ses_b\n") {
+		t.Errorf("show doesn't list the sessions:\n%s", out)
+	}
+
+	runOK(t, "sub", "rm", "api-1.2")
+	runOK(t, "session", "rm", "api-1.1")
+	runOK(t, "session", "rm", "api-1", "ses_b")
+	if got := show(t, "api-1").Sessions; !reflect.DeepEqual(got, []model.Session{{ID: "ses_a"}}) {
+		t.Errorf("after unlinking: %+v", got)
+	}
+	for _, args := range [][]string{
+		{"session", "add", "api-1", "nope"}, {"session", "add", "api-1.9"},
+		{"session", "rm", "api-1", "ses_b"}, {"session", "rm", "api-1.1"},
+	} {
+		if _, _, code := run(t, args...); code != 1 {
+			t.Errorf("%q: exit %d, want 1", args, code)
 		}
 	}
 }
