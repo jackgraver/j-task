@@ -75,8 +75,8 @@ func commands() []*command {
 	return []*command{
 		ticketCommand(command{Name: "new", Group: groupTickets, Args: "<request>...", MinArgs: 1, MaxArgs: cli.Unlimited,
 			Summary: "create a ticket (status: triage) from a rough request"}, newOpts{}, cmdNew),
-		ticketCommand(command{Name: "ls", Aliases: []string{"list"}, Group: groupTickets,
-			Summary: "list tickets across projects"}, lsOpts{}, cmdLs),
+		ticketCommand(command{Name: "ls", Aliases: []string{"list"}, Group: groupTickets, Args: "[words]...", MaxArgs: cli.Unlimited,
+			Summary: "list tickets across projects, filtered, sorted and grouped"}, lsOpts{}, cmdLs),
 		ticketCommand(command{Name: "find", Group: groupTickets, Args: "<words>...", MinArgs: 1, MaxArgs: cli.Unlimited,
 			Summary: "find a ticket by description (compact output)"}, findOpts{Limit: 5}, cmdFind),
 		ticketCommand(command{Name: "show", Group: groupTickets, Args: "<id>", MinArgs: 1, MaxArgs: 1,

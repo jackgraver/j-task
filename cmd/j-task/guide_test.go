@@ -12,7 +12,7 @@ import (
 // lists every one anyway; this catches a workflow nobody wrote down.
 var guideMustMention = []string{
 	"project", "new", "find", "ls", "show", "edit", "status", "rm", "sub", "dep", "pr", "guide", "version", "ready", "step",
-	"--json", "--here", "--all", "--status", "--type", "--priority", "--title", "--body-file", "--sub", "--base", "--short", "--step", "--force", "--ready", "--area", "-p", "area add", "general",
+	"--json", "--here", "--all", "--status", "--type", "--priority", "--title", "--body-file", "--sub", "--base", "--short", "--step", "--force", "--ready", "--area", "-p", "--sort", "--group", "--since", "--stale", "--blocked", "--pr", "area add", "general",
 }
 
 func TestGuideMentionsCommandsAndFlags(t *testing.T) {

@@ -104,6 +104,36 @@ type PR struct {
 	State   string `yaml:"state,omitempty" json:"state,omitempty"` // free-form: open, merged, closed
 }
 
+// PRState sums up a ticket's linked PRs.
+type PRState string
+
+const (
+	PRNone   PRState = "none"   // nothing linked
+	PROpen   PRState = "open"   // at least one still open
+	PRMerged PRState = "merged" // none open, at least one merged
+	PRClosed PRState = "closed" // all closed without merging
+)
+
+var PRStates = []PRState{PRNone, PROpen, PRMerged, PRClosed}
+
+// PRState counts a PR in any state other than merged or closed as open.
+func (t *Ticket) PRState() PRState {
+	if len(t.PRs) == 0 {
+		return PRNone
+	}
+	sum := PRClosed
+	for _, pr := range t.PRs {
+		switch strings.ToLower(pr.State) {
+		case "merged":
+			sum = PRMerged
+		case "closed":
+		default:
+			return PROpen
+		}
+	}
+	return sum
+}
+
 type Ticket struct {
 	ID       string   `yaml:"id" json:"id"` // <project>-<number>
 	Project  string   `yaml:"-" json:"project"`

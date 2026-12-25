@@ -73,7 +73,12 @@ func TestHelpAndUsageErrorsDoNotTouchTheData(t *testing.T) {
 		{"rm -h", 0, "Usage: j-task rm <id>"},
 		{"project area add -h", 0, "Usage: j-task project area add <area>... [flags]"},
 		{"--version", 0, "\n"},
-		{"ls bogus extra", 2, `unexpected argument "bogus"`},
+		{"project ls bogus extra", 2, `unexpected argument "bogus"`},
+		{"ls --status reviw", 2, "one of triage, ready, in-progress"},
+		{"ls --type bug,", 2, "comma-separated list"},
+		{"ls --sort size", 2, "one of priority, updated"},
+		{"ls --since 7x", 2, "want an age like"},
+		{"ls --stale 0d", 2, "want an age like"},
 		{"new", 2, "usage: j-task new <request>..."},
 		{"show api-1 --jsn", 2, "did you mean --json?"},
 		{"area ls", 2, `did you mean "project area ls"?`},
@@ -139,5 +144,45 @@ func TestAliases(t *testing.T) {
 	runOK(t, "delete", "api-1")
 	if out := runOK(t, "ls"); out != "no tickets\n" {
 		t.Errorf("after delete: %q", out)
+	}
+}
+
+func TestLsOutput(t *testing.T) {
+	newHome(t)
+	runOK(t, "new", "fix the picker", "-p", "api", "--type", "bug", "--priority", "high")
+	runOK(t, "new", "add a page", "-p", "api", "--type", "feature")
+	runOK(t, "new", "add another page", "-p", "api", "--type", "feature")
+
+	out := runOK(t, "ls", "--group", "type", "-n", "1")
+	for _, want := range []string{"\nfeature (2)\n", "\n+1 more (raise -n)\n", "\nbug (1)\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("grouped output lacks %q:\n%s", want, out)
+		}
+	}
+	if out := runOK(t, "ls", "PICKER"); !strings.Contains(out, "api-1") || strings.Contains(out, "api-2") {
+		t.Errorf("ls <words>:\n%s", out)
+	}
+
+	var got []model.Ticket
+	if err := json.Unmarshal([]byte(runOK(t, "ls", "--json", "--sort", "id", "-r", "-n", "2")), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].ID != "api-3" || got[1].ID != "api-2" {
+		t.Errorf("ls --json --sort id -r -n 2: %+v", got)
+	}
+	if out := runOK(t, "ls", "--json", "nothing"); out != "[]\n" {
+		t.Errorf("empty JSON: %q", out)
+	}
+
+	for _, args := range []string{"--ready --blocked", "--json --group type", "-n -1"} {
+		if _, _, code := run(t, append([]string{"ls"}, strings.Fields(args)...)...); code != 2 {
+			t.Errorf("ls %s: exit %d, want 2", args, code)
+		}
+	}
+	for _, args := range []string{"-p apu", "--area gmy"} {
+		_, stderr, code := run(t, append([]string{"ls"}, strings.Fields(args)...)...)
+		if code != 1 || !strings.Contains(stderr, "known: ") {
+			t.Errorf("ls %s: exit %d, %q", args, code, stderr)
+		}
 	}
 }

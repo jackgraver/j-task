@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	cli "github.com/jackgraver/j-cli"
 
@@ -33,18 +34,18 @@ type forceFlag struct {
 
 // scopeFlags narrow which tickets ls and find look at.
 type scopeFlags struct {
-	Project string `flag:"p" value:"project" help:"only this project"`
-	Here    bool   `flag:"here" help:"only the project for the current directory"`
-	All     bool   `flag:"all" help:"include done and cancelled"`
+	Project service.Match[string] `flag:"p" value:"project,..." help:"only these projects"`
+	Here    bool                  `flag:"here" help:"only the project for the current directory"`
+	All     bool                  `flag:"all" help:"include done and cancelled"`
 }
 
 func (o scopeFlags) filter(inv *invocation) (service.Filter, error) {
 	f := service.Filter{Project: o.Project, AllStates: o.All}
-	if !o.Here {
+	if !o.Here || len(o.Project.Any) > 0 {
 		return f, nil
 	}
-	var err error
-	f.Project, err = inv.resolveProject(o.Project)
+	here, err := inv.resolveProject("")
+	f.Project.Any = []string{here}
 	return f, err
 }
 
@@ -217,47 +218,129 @@ func cmdNew(inv *invocation, o *newOpts) error {
 type lsOpts struct {
 	scopeFlags
 	jsonFlag
-	Status string `flag:"status" help:"only this status"`
-	Type   string `flag:"type" help:"only this type"`
-	Ready  bool   `flag:"ready" help:"hide tickets blocked by open dependencies"`
-	Area   string `flag:"area" help:"only this area (general: tickets with none)"`
+	Status   service.Match[model.Status]   `flag:"status" value:"status,..." help:"only these statuses ('!triage' excludes, here and in the other lists)"`
+	Type     service.Match[model.Type]     `flag:"type" value:"type,..." help:"only these types"`
+	Priority service.Match[model.Priority] `flag:"priority" value:"priority,..." help:"only these priorities"`
+	Area     service.Match[string]         `flag:"area" value:"area,..." help:"only these areas (general: tickets with none)"`
+	PR       service.Match[model.PRState]  `flag:"pr" value:"state,..." help:"by linked PRs: none, open (any open), merged (none left open), closed"`
+	Ready    bool                          `flag:"ready" help:"hide tickets blocked by open dependencies"`
+	Blocked  bool                          `flag:"blocked" help:"only tickets blocked by open dependencies"`
+	Since    service.Age                   `flag:"since" value:"age" help:"updated within this long (12h, 7d, 2w)"`
+	Stale    service.Age                   `flag:"stale" value:"age" help:"not updated for this long (12h, 7d, 2w)"`
+	Sort     service.SortKey               `flag:"sort" value:"key" help:"priority (default), updated, created, status or id"`
+	Reverse  bool                          `flag:"reverse,r" help:"reverse the sort"`
+	Group    service.GroupKey              `flag:"group" value:"key" help:"print a section per status, priority, type, area or project"`
+	Limit    int                           `flag:"n" help:"max tickets, per section with --group (0: no limit)"`
+}
+
+func (o *lsOpts) check() error {
+	switch {
+	case o.Ready && o.Blocked:
+		return errors.New("--ready and --blocked exclude each other")
+	case o.JSON && o.Group != "":
+		return errors.New("--group is for text output; leave it out with --json")
+	case o.Limit < 0:
+		return errors.New("-n can't be negative")
+	}
+	return nil
 }
 
 func cmdLs(inv *invocation, o *lsOpts) error {
+	if err := o.check(); err != nil {
+		return cli.UsageError(err)
+	}
 	f, err := o.filter(inv)
 	if err != nil {
 		return err
 	}
-	f.Status, f.Type, f.Ready, f.Area = model.Status(o.Status), model.Type(o.Type), o.Ready, o.Area
+	f.Status, f.Type, f.Priority, f.Area, f.PR = o.Status, o.Type, o.Priority, o.Area, o.PR
+	f.Ready, f.Blocked, f.Since, f.Stale = o.Ready, o.Blocked, o.Since, o.Stale
+	f.Sort, f.Reverse = o.Sort, o.Reverse
+	f.Words = strings.Join(inv.Args, " ")
 	ts, err := inv.svc.ListTickets(f)
 	if err != nil {
 		return err
 	}
 	if o.JSON {
-		if ts == nil {
-			ts = []*model.Ticket{}
+		shown := ts[:o.applyLimit(len(ts))]
+		if shown == nil {
+			shown = []*model.Ticket{}
 		}
-		return inv.printJSON(ts)
+		return inv.printJSON(shown)
 	}
 	if len(ts) == 0 {
 		fmt.Fprintln(inv.Stdout, "no tickets")
 		return nil
 	}
-	w := tabwriter.NewWriter(inv.Stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "ID\tPRIO\tSTATUS\tTYPE\tAREA\tSUB\tPRS\tTITLE")
-	for _, t := range ts {
-		done, total := t.SubtaskProgress()
-		sub := "-"
-		if total > 0 {
-			sub = fmt.Sprintf("%d/%d", done, total)
-		}
-		status := string(t.Status)
-		if len(t.BlockedBy) > 0 {
-			status += " (blocked)"
-		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%d\t%s\n", t.ID, t.Priority, status, t.Type, t.AreaOf(), sub, len(t.PRs), t.Title)
+	groups := []service.TicketGroup{{Tickets: ts}}
+	if o.Group != "" {
+		groups = service.GroupTickets(ts, o.Group)
 	}
-	return w.Flush()
+	return inv.printTickets(groups, o)
+}
+
+func (o *lsOpts) applyLimit(total int) int {
+	if o.Limit == 0 {
+		return total
+	}
+	return min(o.Limit, total)
+}
+
+func (inv *invocation) printTickets(groups []service.TicketGroup, o *lsOpts) error {
+	// One table for every group, so the columns line up across sections.
+	var table strings.Builder
+	w := tabwriter.NewWriter(&table, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(w, "ID\tPRIO\tSTATUS\tTYPE\tAREA\tSUB\tPRS\tUPDATED\tTITLE")
+	now := inv.svc.Now()
+	for _, g := range groups {
+		for _, t := range g.Tickets[:o.applyLimit(len(g.Tickets))] {
+			printRow(w, t, now)
+		}
+	}
+	if err := w.Flush(); err != nil {
+		return err
+	}
+	lines := strings.SplitAfter(table.String(), "\n")
+	fmt.Fprint(inv.Stdout, lines[0])
+	rows := lines[1:]
+	for _, g := range groups {
+		if g.Name != "" {
+			fmt.Fprintf(inv.Stdout, "\n%s (%d)\n", g.Name, len(g.Tickets))
+		}
+		shown := o.applyLimit(len(g.Tickets))
+		fmt.Fprint(inv.Stdout, strings.Join(rows[:shown], ""))
+		rows = rows[shown:]
+		if hidden := len(g.Tickets) - shown; hidden > 0 {
+			fmt.Fprintf(inv.Stdout, "+%d more (raise -n)\n", hidden)
+		}
+	}
+	return nil
+}
+
+func printRow(w io.Writer, t *model.Ticket, now time.Time) {
+	done, total := t.SubtaskProgress()
+	sub := "-"
+	if total > 0 {
+		sub = fmt.Sprintf("%d/%d", done, total)
+	}
+	status := string(t.Status)
+	if len(t.BlockedBy) > 0 {
+		status += " (blocked)"
+	}
+	title := strings.Join(strings.Fields(t.Title), " ")
+	fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%d\t%s\t%s\n", t.ID, t.Priority, status, t.Type, t.AreaOf(), sub, len(t.PRs),
+		shortAge(now.Sub(t.Updated)), title)
+}
+
+func shortAge(d time.Duration) string {
+	switch {
+	case d < time.Hour:
+		return fmt.Sprintf("%dm", max(0, int(d.Minutes())))
+	case d < 24*time.Hour:
+		return fmt.Sprintf("%dh", int(d.Hours()))
+	default:
+		return fmt.Sprintf("%dd", int(d.Hours()/24))
+	}
 }
 
 // ---- find ----

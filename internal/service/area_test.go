@@ -47,11 +47,11 @@ func TestListAndFindByArea(t *testing.T) {
 	s.AddArea("api", "diet")
 	s.CreateTicket(CreateInput{Project: "api", Title: "meal planner", Area: "diet"})
 	s.CreateTicket(CreateInput{Project: "api", Title: "login page"})
-	got, _ := s.ListTickets(Filter{Area: "diet"})
+	got, _ := s.ListTickets(Filter{Area: Only("diet")})
 	if len(got) != 1 || got[0].ID != "api-1" {
 		t.Fatalf("diet filter: %v", ids(got))
 	}
-	got, _ = s.ListTickets(Filter{Area: model.AreaGeneral})
+	got, _ = s.ListTickets(Filter{Area: Only(model.AreaGeneral)})
 	if len(got) != 1 || got[0].ID != "api-2" {
 		t.Fatalf("general filter: %v", ids(got))
 	}
