@@ -262,7 +262,7 @@ func cmdLs(inv *invocation, o *lsOpts) error {
 		return err
 	}
 	if o.JSON {
-		shown := ts[:o.shown(len(ts))]
+		shown := ts[:o.applyLimit(len(ts))]
 		if shown == nil {
 			shown = []*model.Ticket{}
 		}
@@ -279,8 +279,7 @@ func cmdLs(inv *invocation, o *lsOpts) error {
 	return inv.printTickets(groups, o)
 }
 
-// shown is how many of total tickets -n lets through.
-func (o *lsOpts) shown(total int) int {
+func (o *lsOpts) applyLimit(total int) int {
 	if o.Limit == 0 {
 		return total
 	}
@@ -294,7 +293,7 @@ func (inv *invocation) printTickets(groups []service.TicketGroup, o *lsOpts) err
 	fmt.Fprintln(w, "ID\tPRIO\tSTATUS\tTYPE\tAREA\tSUB\tPRS\tUPDATED\tTITLE")
 	now := inv.svc.Now()
 	for _, g := range groups {
-		for _, t := range g.Tickets[:o.shown(len(g.Tickets))] {
+		for _, t := range g.Tickets[:o.applyLimit(len(g.Tickets))] {
 			printRow(w, t, now)
 		}
 	}
@@ -308,7 +307,7 @@ func (inv *invocation) printTickets(groups []service.TicketGroup, o *lsOpts) err
 		if g.Name != "" {
 			fmt.Fprintf(inv.Stdout, "\n%s (%d)\n", g.Name, len(g.Tickets))
 		}
-		shown := o.shown(len(g.Tickets))
+		shown := o.applyLimit(len(g.Tickets))
 		fmt.Fprint(inv.Stdout, strings.Join(rows[:shown], ""))
 		rows = rows[shown:]
 		if hidden := len(g.Tickets) - shown; hidden > 0 {

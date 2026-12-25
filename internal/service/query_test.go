@@ -17,7 +17,6 @@ func parseMatch[T ~string](t *testing.T, s string) Match[T] {
 	return m
 }
 
-// querySvc has four tickets, created 40, 20, 10 and 1 days before now.
 func querySvc(t *testing.T) *Service {
 	t.Helper()
 	s := newSvc(t)

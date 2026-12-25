@@ -16,7 +16,6 @@ import (
 // Match selects values: any of Any (empty: every value) except those in Not.
 type Match[T ~string] struct{ Any, Not []T }
 
-// Only matches exactly the given values.
 func Only[T ~string](values ...T) Match[T] { return Match[T]{Any: values} }
 
 func (m Match[T]) Has(v T) bool {
@@ -104,7 +103,7 @@ const (
 	SortPriority SortKey = "priority" // urgent first
 	SortUpdated  SortKey = "updated"  // newest first
 	SortCreated  SortKey = "created"  // newest first
-	SortStatus   SortKey = "status"   // closest to finished first
+	SortStatus   SortKey = "status"   // closest to finished first, closed last
 	SortID       SortKey = "id"       // by project, then number
 )
 
@@ -115,7 +114,6 @@ func (k *SortKey) UnmarshalText(text []byte) error {
 	return oneOf(*k, SortKeys)
 }
 
-// statusOrder puts the work closest to finished first and closed tickets last.
 var statusOrder = []model.Status{model.StatusReview, model.StatusInProgress, model.StatusReady,
 	model.StatusTriage, model.StatusDone, model.StatusCancelled}
 
@@ -150,7 +148,6 @@ func sortTickets(ts []*model.Ticket, by SortKey, reverse bool) {
 	})
 }
 
-// GroupKey is a field tickets can be grouped by.
 type GroupKey string
 
 const (
@@ -229,9 +226,9 @@ type Filter struct {
 	Words     string // every word must appear, as in Find
 	AllStates bool   // include done/cancelled when Status names no value to include
 	Ready     bool   // hide tickets blocked by open dependencies
-	Blocked   bool   // only tickets blocked by open dependencies
-	Since     Age    // updated within this long; 0: any
-	Stale     Age    // not updated for this long; 0: any
+	Blocked   bool
+	Since     Age // updated within this long; 0: any
+	Stale     Age // not updated for this long; 0: any
 	Sort      SortKey
 	Reverse   bool
 }
@@ -292,7 +289,6 @@ func checkKnown(kind string, m Match[string], known []string) error {
 	return nil
 }
 
-// ListTickets returns the tickets f selects, in its order.
 func (s *Service) ListTickets(f Filter) ([]*model.Ticket, error) {
 	ts, err := s.Store.ListTickets("")
 	if err != nil {
