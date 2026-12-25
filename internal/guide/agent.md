@@ -12,8 +12,10 @@ matches this version. Prefer asking the tool over trusting remembered details:
 
 - Ids: tickets are `api-12`, subtasks `api-12.2`. Run `j-task` inside a repo
   and the project is inferred (git worktrees included); otherwise pass `-p <project>`.
-- See work: `j-task ls` (all projects; `--here`, `-p`, `--status`, `--type`,
-  `--all`), `j-task show <id>` (add `--json` to parse).
+- See work: `j-task ls` (open tickets in all projects; `--here`, `-p`,
+  `--status`, `--type`, `--all`), `j-task show <id>` (add `--json` to parse).
+  `ls` filters, sorts, groups and limits by itself, so don't pipe it through
+  `grep`, `sort` or `head`. See "Listing tickets".
 - Told about a ticket by description ("the j-task item for fixing x") instead of
   an id: `j-task find <words>` (all words must match title, request or
   description; open tickets only, `--all` for closed). One compact line per
@@ -116,6 +118,32 @@ obvious; otherwise it is `general` until the write-up sets it.
     j-task project add api ~/Projects/api   # register a repo so cwd inference works
     j-task project ls
     j-task project rm api                   # unregisters; tickets stay on disk
+
+## Listing tickets
+
+    j-task ls --status review,in-progress --type bug    # any of these statuses, and a bug
+    j-task ls --status '!triage'                        # everything open but triage
+    j-task ls gym picker --priority urgent,high         # words, as in find
+    j-task ls --sort updated -n 10                      # the 10 last touched
+    j-task ls --group status -n 5                       # a section per status, 5 in each
+    j-task ls --pr merged                               # PRs all landed: probably done
+    j-task ls --stale 30d                               # untouched for 30 days
+
+- `-p`, `--status`, `--type`, `--priority`, `--area` and `--pr` take a
+  comma-separated list; `!` excludes a value (quote it, the shell reads `!`).
+  Different filters must all match. An unknown value is an error, so
+  "no tickets" really means none.
+- Closed tickets are hidden unless `--all` is given or `--status` names them.
+- `--pr` sums up the linked PRs: `none`; `open`, at least one is; `merged`,
+  none open and at least one merged; `closed`, all closed unmerged. It uses the
+  states recorded with `j-task pr state`, not GitHub's.
+- `--since 7d` keeps tickets updated within that long, `--stale 7d` the ones
+  that weren't (`h`, `d` or `w`). The UPDATED column is the time since.
+- `--ready` hides blocked tickets and `--blocked` shows only those.
+- `--sort` is `priority` (default, urgent first), `updated` or `created`
+  (newest first), `status` (closest to finished first) or `id`; `-r` reverses.
+- `--group` is `status`, `priority`, `type`, `area` or `project`, for text
+  output only. Each heading has the full count, and `-n` applies per section.
 
 ## Areas
 
