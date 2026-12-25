@@ -2,4 +2,7 @@ module j-task
 
 go 1.27.4
 
-require gopkg.in/yaml.v3 v3.0.1 // indirect
+require (
+	github.com/jackgraver/j-cli v0.1.0
+	gopkg.in/yaml.v3 v3.0.1
+)

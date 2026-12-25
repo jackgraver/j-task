@@ -96,7 +96,7 @@ For a `triage` ticket you were asked to pick up:
   step isn't done, and say what it waits for. Don't jump ahead: tell the user.
   Use `--force` only when the user says to.
 - Only touch your own subtask. Record decisions or blockers with
-  `j-task sub note api-12.2 "text"`.
+  `j-task sub note api-12.2 "text"` (it replaces the previous note).
 - Stacked PRs: link them in order, each with `--base <url of the PR below it>`
   (the base must already be linked). `j-task pr state api-12 <url> merged`
   updates a PR's state; `j-task pr rm api-12 <url>` unlinks one.
@@ -158,13 +158,15 @@ one shows. Area commands take the project from the cwd, or `-p`.
 - `dep add` refuses unknown tickets and cycles. Deleting a ticket drops it
   from others' `depends_on`.
 
-## Commands
+## Running commands
 
-- `find`: locate a ticket by words (`-p`, `--here`, `--all`, `-n`).
-- `ls`, `show`, `new`, `edit`, `status`, `rm`: tickets (see above; `--json` on `ls`/`show`; `--ready` on `ls`; `--area` on `ls`/`new`/`edit`).
-- `sub add|start|done|todo|step|note|rm|ready`: subtasks (`--step` on add, `--force` on start/done).
-- `dep add|rm`: ticket dependencies.
-- `pr add|state|rm`: pull requests and stacks.
-- `project add|ls|rm`: registered repos; `project area add|ls|rm`: their areas.
-- `version`: the commit this binary was built from.
-- `guide`: this guide (`--short` for the summary).
+- `j-task <command> -h` prints a command's usage and flags, at any level
+  (`j-task project area -h`). `j-task guide --json` prints every command and
+  flag as JSON, and the full `j-task guide` ends with the same list as text.
+- Exit status: 0 success; 1 the command failed; 2 the command line was wrong,
+  and nothing was changed. The error says what to run next.
+- Extra arguments and unknown flags are errors, not ignored.
+- Text that contains something like a flag goes after `--`, with j-task's own
+  flags before it: `j-task new -p api -- fix the --force flag`. `sub note`
+  doesn't need that: everything after the subtask id is the note.
+- `j-task version` (or `--version`) prints the commit this binary was built from.
