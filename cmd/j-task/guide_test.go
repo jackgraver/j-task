@@ -8,7 +8,8 @@ import (
 	"j-task/internal/model"
 )
 
-// Every command and key flag, ticket type and status must be named in the guide, so adding one without documenting it fails.
+// The commands and flags the guide's workflows rely on. The command reference
+// lists every one anyway; this catches a workflow nobody wrote down.
 var guideMustMention = []string{
 	"project", "new", "find", "ls", "show", "edit", "status", "rm", "sub", "dep", "pr", "guide", "version", "ready", "step",
 	"--json", "--here", "--all", "--status", "--type", "--priority", "--title", "--body-file", "--sub", "--base", "--short", "--step", "--force", "--ready", "--area", "-p", "area add", "general",
@@ -37,9 +38,12 @@ func TestGuideCoversTypesAndStatuses(t *testing.T) {
 	}
 }
 
-func TestGuideShort(t *testing.T) {
-	short := guide.Short()
-	if !strings.Contains(short, "Short version") || strings.Contains(short, "## Model") {
-		t.Fatalf("short guide should be the summary only:\n%s", short)
+func TestGuideOutput(t *testing.T) {
+	short := runOK(t, "guide", "--short")
+	if !strings.Contains(short, "## Short version") || strings.Contains(short, "## Model") {
+		t.Errorf("short guide should be the summary only:\n%s", short)
+	}
+	if full := runOK(t, "guide"); !strings.Contains(full, "`j-task project area add <area>... [flags]`") {
+		t.Error("the full guide should end with the command reference")
 	}
 }

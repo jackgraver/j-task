@@ -1,204 +1,249 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
+	"io"
+	"os"
 	"strconv"
 	"strings"
 	"text/tabwriter"
+
+	cli "github.com/jackgraver/j-cli"
 
 	"j-task/internal/model"
 	"j-task/internal/service"
 )
 
-func (a *app) printJSON(v any) error {
-	enc := json.NewEncoder(a.out)
+const statuses = "triage|ready|in-progress|review|done|cancelled"
+
+type projectFlag struct {
+	Project string `flag:"p" value:"project" help:"project (default: inferred from cwd)"`
+}
+
+type jsonFlag struct {
+	JSON bool `flag:"json" help:"JSON output"`
+}
+
+type forceFlag struct {
+	Force bool `flag:"force" help:"go ahead even if the ticket is blocked or earlier steps aren't done"`
+}
+
+// scopeFlags narrow which tickets ls and find look at.
+type scopeFlags struct {
+	Project string `flag:"p" value:"project" help:"only this project"`
+	Here    bool   `flag:"here" help:"only the project for the current directory"`
+	All     bool   `flag:"all" help:"include done and cancelled"`
+}
+
+func (o scopeFlags) filter(inv *invocation) (service.Filter, error) {
+	f := service.Filter{Project: o.Project, AllStates: o.All}
+	if !o.Here {
+		return f, nil
+	}
+	var err error
+	f.Project, err = inv.resolveProject(o.Project)
+	return f, err
+}
+
+func (inv *invocation) printJSON(v any) error {
+	enc := json.NewEncoder(inv.Stdout)
 	enc.SetIndent("", "  ")
 	return enc.Encode(v)
 }
 
-// ---- project ----
-
-func (a *app) project(args []string) error {
-	if len(args) == 0 {
-		return errors.New("usage: j-task project add <name> [path] | ls | rm <name> | area add|ls|rm")
+func (inv *invocation) readBody(body, file string) (*string, error) {
+	var b []byte
+	var err error
+	switch file {
+	case "":
+		if body == "" {
+			return nil, nil
+		}
+		return &body, nil
+	case "-":
+		b, err = io.ReadAll(inv.stdin)
+	default:
+		b, err = os.ReadFile(file)
 	}
-	switch args[0] {
-	case "add":
-		if len(args) < 2 || len(args) > 3 {
-			return errors.New("usage: j-task project add <name> [path]  (path defaults to cwd)")
-		}
-		path := "."
-		if len(args) == 3 {
-			path = args[2]
-		}
-		p, err := a.svc.AddProject(args[1], path)
-		if err != nil {
-			return err
-		}
-		fmt.Fprintf(a.out, "added project %s (%s)\n", p.Name, p.Path)
-		fmt.Fprintln(a.out, "tip: to point agents in that repo at j-task, add to its CLAUDE.md/AGENTS.md:")
-		fmt.Fprintln(a.out, "  Tickets live in j-task. Before working on or creating tickets, read `j-task guide`.")
-		return nil
-	case "ls", "list":
-		ps, err := a.svc.Projects()
-		if err != nil {
-			return err
-		}
-		for _, p := range ps {
-			line := p.Name + "\t" + p.Path
-			if len(p.Areas) > 0 {
-				line += "\tareas: " + strings.Join(p.Areas, ", ")
-			}
-			fmt.Fprintln(a.out, line)
-		}
-		return nil
-	case "rm":
-		if len(args) != 2 {
-			return errors.New("usage: j-task project rm <name>")
-		}
-		if err := a.svc.RemoveProject(args[1]); err != nil {
-			return err
-		}
-		fmt.Fprintf(a.out, "removed project %s (its tickets are kept on disk)\n", args[1])
-		return nil
-	case "area", "areas":
-		return a.area(args[1:])
+	if err != nil {
+		return nil, err
 	}
-	return fmt.Errorf("unknown project command %q", args[0])
+	s := string(b)
+	return &s, nil
 }
 
-func (a *app) area(args []string) error {
-	const usage = "usage: j-task project area add <area> | ls [--json] | rm <area> [--force]  (project from cwd, or -p)"
-	if len(args) == 0 {
-		return errors.New(usage)
+func cmdVersion(_ context.Context, inv *invocation, _ *noOpts) error {
+	_, err := fmt.Fprintln(inv.Stdout, cli.Version(version))
+	return err
+}
+
+// ---- project ----
+
+func cmdProjectAdd(inv *invocation, _ *noOpts) error {
+	path := "."
+	if len(inv.Args) == 2 {
+		path = inv.Args[1]
 	}
-	fs := flag.NewFlagSet("project area "+args[0], flag.ContinueOnError)
-	proj := fs.String("p", "", "project (default: inferred from cwd)")
-	force := fs.Bool("force", false, "rm: move tickets using the area to general")
-	asJSON := fs.Bool("json", false, "ls: JSON output")
-	pos, err := parse(fs, args[1:])
+	p, err := inv.svc.AddProject(inv.Args[0], path)
 	if err != nil {
 		return err
 	}
-	project, err := a.resolveProject(*proj)
+	fmt.Fprintf(inv.Stdout, "added project %s (%s)\n", p.Name, p.Path)
+	fmt.Fprintln(inv.Stdout, "tip: to point agents in that repo at j-task, add to its CLAUDE.md/AGENTS.md:")
+	fmt.Fprintln(inv.Stdout, "  Tickets live in j-task. Before working on or creating tickets, read `j-task guide`.")
+	return nil
+}
+
+func cmdProjectLs(inv *invocation, _ *noOpts) error {
+	ps, err := inv.svc.Projects()
 	if err != nil {
 		return err
 	}
-	switch {
-	case args[0] == "add" && len(pos) > 0:
-		for _, ar := range pos {
-			if err := a.svc.AddArea(project, ar); err != nil {
-				return err
-			}
-			fmt.Fprintf(a.out, "added area %s to %s\n", ar, project)
+	for _, p := range ps {
+		line := p.Name + "\t" + p.Path
+		if len(p.Areas) > 0 {
+			line += "\tareas: " + strings.Join(p.Areas, ", ")
 		}
-		return nil
-	case (args[0] == "ls" || args[0] == "list") && len(pos) == 0:
-		cs, err := a.svc.Areas(project)
-		if err != nil {
-			return err
-		}
-		if *asJSON {
-			return a.printJSON(cs)
-		}
-		w := tabwriter.NewWriter(a.out, 0, 4, 2, ' ', 0)
-		fmt.Fprintln(w, "AREA\tOPEN")
-		for _, c := range cs {
-			fmt.Fprintf(w, "%s\t%d\n", c.Area, c.Open)
-		}
-		return w.Flush()
-	case args[0] == "rm" && len(pos) == 1:
-		if err := a.svc.RemoveArea(project, pos[0], *force); err != nil {
-			return err
-		}
-		fmt.Fprintf(a.out, "removed area %s from %s\n", pos[0], project)
-		return nil
+		fmt.Fprintln(inv.Stdout, line)
 	}
-	return errors.New(usage)
+	return nil
+}
+
+func cmdProjectRm(inv *invocation, _ *noOpts) error {
+	if err := inv.svc.RemoveProject(inv.Args[0]); err != nil {
+		return err
+	}
+	fmt.Fprintf(inv.Stdout, "removed project %s (its tickets are kept on disk)\n", inv.Args[0])
+	return nil
+}
+
+func cmdAreaAdd(inv *invocation, o *projectFlag) error {
+	project, err := inv.resolveProject(o.Project)
+	if err != nil {
+		return err
+	}
+	for _, area := range inv.Args {
+		if err := inv.svc.AddArea(project, area); err != nil {
+			return err
+		}
+		fmt.Fprintf(inv.Stdout, "added area %s to %s\n", area, project)
+	}
+	return nil
+}
+
+type areaLsOpts struct {
+	projectFlag
+	jsonFlag
+}
+
+func cmdAreaLs(inv *invocation, o *areaLsOpts) error {
+	project, err := inv.resolveProject(o.Project)
+	if err != nil {
+		return err
+	}
+	cs, err := inv.svc.Areas(project)
+	if err != nil {
+		return err
+	}
+	if o.JSON {
+		return inv.printJSON(cs)
+	}
+	w := tabwriter.NewWriter(inv.Stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(w, "AREA\tOPEN")
+	for _, c := range cs {
+		fmt.Fprintf(w, "%s\t%d\n", c.Area, c.Open)
+	}
+	return w.Flush()
+}
+
+type areaRmOpts struct {
+	projectFlag
+	Force bool `flag:"force" help:"move tickets using the area to general"`
+}
+
+func cmdAreaRm(inv *invocation, o *areaRmOpts) error {
+	project, err := inv.resolveProject(o.Project)
+	if err != nil {
+		return err
+	}
+	if err := inv.svc.RemoveArea(project, inv.Args[0], o.Force); err != nil {
+		return err
+	}
+	fmt.Fprintf(inv.Stdout, "removed area %s from %s\n", inv.Args[0], project)
+	return nil
 }
 
 // ---- new ----
 
-func (a *app) new(args []string) error {
-	fs := flag.NewFlagSet("new", flag.ContinueOnError)
-	proj := fs.String("p", "", "project (default: inferred from cwd)")
-	title := fs.String("title", "", "title (default: first line of the request)")
-	typ := fs.String("type", "", "one of: feature bug improvement chore refactor research docs test (default feature)")
-	prio := fs.String("priority", "", "urgent|high|medium|low (default medium)")
-	area := fs.String("area", "", "the project's area this belongs to (default general; see j-task project area ls)")
-	body := fs.String("body", "", "description")
-	bodyFile := fs.String("body-file", "", "read description from file, or - for stdin")
-	pos, err := parse(fs, args)
+type newOpts struct {
+	projectFlag
+	Title    string `flag:"title" help:"title (default: first line of the request)"`
+	Type     string `flag:"type" help:"one of: feature bug improvement chore refactor research docs test (default feature)"`
+	Priority string `flag:"priority" help:"urgent|high|medium|low (default medium)"`
+	Area     string `flag:"area" help:"the project's area this belongs to (default general; see j-task project area ls)"`
+	Body     string `flag:"body" help:"description"`
+	BodyFile string `flag:"body-file" value:"path" help:"read description from file, or - for stdin"`
+}
+
+func cmdNew(inv *invocation, o *newOpts) error {
+	project, err := inv.resolveProject(o.Project)
 	if err != nil {
 		return err
 	}
-	if len(pos) == 0 {
-		return errors.New(`usage: j-task new "<rough request>" [-p project] [--type bug] [--priority high] [--area a]`)
-	}
-	project, err := a.resolveProject(*proj)
-	if err != nil {
-		return err
-	}
-	b, err := a.readBody(*body, *bodyFile)
+	b, err := inv.readBody(o.Body, o.BodyFile)
 	if err != nil {
 		return err
 	}
 	in := service.CreateInput{
-		Project: project, Request: strings.Join(pos, " "), Title: *title,
-		Type: model.Type(*typ), Priority: model.Priority(*prio), Area: *area,
+		Project: project, Request: strings.Join(inv.Args, " "), Title: o.Title,
+		Type: model.Type(o.Type), Priority: model.Priority(o.Priority), Area: o.Area,
 	}
 	if b != nil {
 		in.Body = *b
 	}
-	t, err := a.svc.CreateTicket(in)
+	t, err := inv.svc.CreateTicket(in)
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(a.out, "created %s: %s (triage)\n", t.ID, t.Title)
+	fmt.Fprintf(inv.Stdout, "created %s: %s (triage)\n", t.ID, t.Title)
 	return nil
 }
 
 // ---- ls ----
 
-func (a *app) ls(args []string) error {
-	fs := flag.NewFlagSet("ls", flag.ContinueOnError)
-	proj := fs.String("p", "", "only this project")
-	here := fs.Bool("here", false, "only the project for the current directory")
-	status := fs.String("status", "", "only this status")
-	typ := fs.String("type", "", "only this type")
-	all := fs.Bool("all", false, "include done and cancelled")
-	ready := fs.Bool("ready", false, "hide tickets blocked by open dependencies")
-	area := fs.String("area", "", "only this area (general: tickets with none)")
-	asJSON := fs.Bool("json", false, "JSON output")
-	if _, err := parse(fs, args); err != nil {
-		return err
-	}
-	f := service.Filter{Project: *proj, Status: model.Status(*status), Type: model.Type(*typ), AllStates: *all, Ready: *ready, Area: *area}
-	if *here {
-		p, err := a.resolveProject(*proj)
-		if err != nil {
-			return err
-		}
-		f.Project = p
-	}
-	ts, err := a.svc.ListTickets(f)
+type lsOpts struct {
+	scopeFlags
+	jsonFlag
+	Status string `flag:"status" help:"only this status"`
+	Type   string `flag:"type" help:"only this type"`
+	Ready  bool   `flag:"ready" help:"hide tickets blocked by open dependencies"`
+	Area   string `flag:"area" help:"only this area (general: tickets with none)"`
+}
+
+func cmdLs(inv *invocation, o *lsOpts) error {
+	f, err := o.filter(inv)
 	if err != nil {
 		return err
 	}
-	if *asJSON {
+	f.Status, f.Type, f.Ready, f.Area = model.Status(o.Status), model.Type(o.Type), o.Ready, o.Area
+	ts, err := inv.svc.ListTickets(f)
+	if err != nil {
+		return err
+	}
+	if o.JSON {
 		if ts == nil {
 			ts = []*model.Ticket{}
 		}
-		return a.printJSON(ts)
+		return inv.printJSON(ts)
 	}
 	if len(ts) == 0 {
-		fmt.Fprintln(a.out, "no tickets")
+		fmt.Fprintln(inv.Stdout, "no tickets")
 		return nil
 	}
-	w := tabwriter.NewWriter(a.out, 0, 4, 2, ' ', 0)
+	w := tabwriter.NewWriter(inv.Stdout, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(w, "ID\tPRIO\tSTATUS\tTYPE\tAREA\tSUB\tPRS\tTITLE")
 	for _, t := range ts {
 		done, total := t.SubtaskProgress()
@@ -217,99 +262,82 @@ func (a *app) ls(args []string) error {
 
 // ---- find ----
 
-// find prints one compact line per match (id, status, title) so an agent can
-// resolve a loose description to an id cheaply, then `show` just that ticket.
-func (a *app) find(args []string) error {
-	fs := flag.NewFlagSet("find", flag.ContinueOnError)
-	proj := fs.String("p", "", "only this project")
-	here := fs.Bool("here", false, "only the project for the current directory")
-	all := fs.Bool("all", false, "include done and cancelled")
-	limit := fs.Int("n", 5, "max results")
-	pos, err := parse(fs, args)
+type findOpts struct {
+	scopeFlags
+	Limit int `flag:"n" help:"max results"`
+}
+
+// cmdFind prints one compact line per match (id, status, title) so an agent
+// can resolve a loose description to an id cheaply, then `show` just that
+// ticket.
+func cmdFind(inv *invocation, o *findOpts) error {
+	f, err := o.filter(inv)
 	if err != nil {
 		return err
 	}
-	if len(pos) == 0 {
-		return errors.New("usage: j-task find <words> [-p project] [--here] [--all] [-n 5]")
-	}
-	f := service.Filter{Project: *proj, AllStates: *all}
-	if *here {
-		if f.Project, err = a.resolveProject(*proj); err != nil {
-			return err
-		}
-	}
-	ts, err := a.svc.Find(strings.Join(pos, " "), f)
+	ts, err := inv.svc.Find(strings.Join(inv.Args, " "), f)
 	if err != nil {
 		return err
 	}
 	if len(ts) == 0 {
-		fmt.Fprintln(a.out, "no match")
+		fmt.Fprintln(inv.Stdout, "no match")
 		return nil
 	}
 	for i, t := range ts {
-		if i == *limit {
-			fmt.Fprintf(a.out, "+%d more (narrow the words, or raise -n)\n", len(ts)-i)
+		if i == o.Limit {
+			fmt.Fprintf(inv.Stdout, "+%d more (narrow the words, or raise -n)\n", len(ts)-i)
 			break
 		}
-		fmt.Fprintf(a.out, "%s %s %s\n", t.ID, t.Status, t.Title)
+		fmt.Fprintf(inv.Stdout, "%s %s %s\n", t.ID, t.Status, t.Title)
 	}
 	return nil
 }
 
 // ---- show ----
 
-func (a *app) show(args []string) error {
-	fs := flag.NewFlagSet("show", flag.ContinueOnError)
-	asJSON := fs.Bool("json", false, "JSON output")
-	pos, err := parse(fs, args)
+func cmdShow(inv *invocation, o *jsonFlag) error {
+	t, err := inv.svc.GetTicket(inv.Args[0])
 	if err != nil {
 		return err
 	}
-	if len(pos) != 1 {
-		return errors.New("usage: j-task show <id> [--json]")
+	if o.JSON {
+		return inv.printJSON(t)
 	}
-	t, err := a.svc.GetTicket(pos[0])
-	if err != nil {
-		return err
-	}
-	if *asJSON {
-		return a.printJSON(t)
-	}
-	fmt.Fprintf(a.out, "%s  %s\n", t.ID, t.Title)
-	fmt.Fprintf(a.out, "type: %s   status: %s   priority: %s   area: %s\n", t.Type, t.Status, t.Priority, t.AreaOf())
-	fmt.Fprintf(a.out, "created: %s   updated: %s\n", t.Created.Local().Format("2006-01-02 15:04"), t.Updated.Local().Format("2006-01-02 15:04"))
+	fmt.Fprintf(inv.Stdout, "%s  %s\n", t.ID, t.Title)
+	fmt.Fprintf(inv.Stdout, "type: %s   status: %s   priority: %s   area: %s\n", t.Type, t.Status, t.Priority, t.AreaOf())
+	fmt.Fprintf(inv.Stdout, "created: %s   updated: %s\n", t.Created.Local().Format("2006-01-02 15:04"), t.Updated.Local().Format("2006-01-02 15:04"))
 	if len(t.DependsOn) > 0 {
-		fmt.Fprintf(a.out, "depends on: %s\n", strings.Join(t.DependsOn, ", "))
+		fmt.Fprintf(inv.Stdout, "depends on: %s\n", strings.Join(t.DependsOn, ", "))
 	}
 	if len(t.BlockedBy) > 0 {
-		fmt.Fprintf(a.out, "BLOCKED by %s (subtasks can't start until they're done)\n", strings.Join(t.BlockedBy, ", "))
+		fmt.Fprintf(inv.Stdout, "BLOCKED by %s (subtasks can't start until they're done)\n", strings.Join(t.BlockedBy, ", "))
 	}
 	if t.Request != "" {
-		fmt.Fprintf(a.out, "\nOriginal request:\n  %s\n", strings.ReplaceAll(t.Request, "\n", "\n  "))
+		fmt.Fprintf(inv.Stdout, "\nOriginal request:\n  %s\n", strings.ReplaceAll(t.Request, "\n", "\n  "))
 	}
 	if t.Body != "" {
-		fmt.Fprintf(a.out, "\nDescription:\n%s\n", t.Body)
+		fmt.Fprintf(inv.Stdout, "\nDescription:\n%s\n", t.Body)
 	}
 	if len(t.Subtasks) > 0 {
-		fmt.Fprintln(a.out, "\nSubtasks (in step order; one step's subtasks can run in parallel):")
+		fmt.Fprintln(inv.Stdout, "\nSubtasks (in step order; one step's subtasks can run in parallel):")
 		last := 0
 		for _, s := range t.Subtasks {
 			if s.Step != last {
-				fmt.Fprintf(a.out, "  step %d\n", s.Step)
+				fmt.Fprintf(inv.Stdout, "  step %d\n", s.Step)
 				last = s.Step
 			}
 			mark := ""
 			if s.Ready {
 				mark = "  <- ready"
 			}
-			fmt.Fprintf(a.out, "    %s.%d [%s] %s%s\n", t.ID, s.N, s.Status, s.Title, mark)
+			fmt.Fprintf(inv.Stdout, "    %s.%d [%s] %s%s\n", t.ID, s.N, s.Status, s.Title, mark)
 			if s.Notes != "" {
-				fmt.Fprintf(a.out, "        note: %s\n", s.Notes)
+				fmt.Fprintf(inv.Stdout, "        note: %s\n", s.Notes)
 			}
 		}
 	}
 	if len(t.PRs) > 0 {
-		fmt.Fprintln(a.out, "\nPRs:")
+		fmt.Fprintln(inv.Stdout, "\nPRs:")
 		for _, p := range t.PRs {
 			line := fmt.Sprintf("  %s (%s)", p.URL, p.State)
 			if p.Subtask != 0 {
@@ -318,7 +346,7 @@ func (a *app) show(args []string) error {
 			if p.Base != "" {
 				line += " stacked on " + p.Base
 			}
-			fmt.Fprintln(a.out, line)
+			fmt.Fprintln(inv.Stdout, line)
 		}
 	}
 	return nil
@@ -326,267 +354,234 @@ func (a *app) show(args []string) error {
 
 // ---- edit / status ----
 
-func (a *app) edit(args []string) error {
-	fs := flag.NewFlagSet("edit", flag.ContinueOnError)
-	title := fs.String("title", "", "new title")
-	typ := fs.String("type", "", "feature|bug|improvement|chore|refactor|research|docs|test")
-	prio := fs.String("priority", "", "urgent|high|medium|low")
-	area := fs.String("area", "", "the project's area (general clears it)")
-	status := fs.String("status", "", "triage|ready|in-progress|review|done|cancelled")
-	body := fs.String("body", "", "replace description")
-	bodyFile := fs.String("body-file", "", "replace description from file, or - for stdin")
-	pos, err := parse(fs, args)
-	if err != nil {
-		return err
-	}
-	if len(pos) != 1 {
-		return errors.New("usage: j-task edit <id> [--title ..] [--type ..] [--priority ..] [--area ..] [--status ..] [--body ..|--body-file ..|-]")
-	}
+type editOpts struct {
+	Title    string `flag:"title" help:"new title"`
+	Type     string `flag:"type" help:"feature|bug|improvement|chore|refactor|research|docs|test"`
+	Priority string `flag:"priority" help:"urgent|high|medium|low"`
+	Area     string `flag:"area" help:"the project's area (general clears it)"`
+	Status   string `flag:"status" help:"triage|ready|in-progress|review|done|cancelled"`
+	Body     string `flag:"body" help:"replace description"`
+	BodyFile string `flag:"body-file" value:"path" help:"replace description from file, or - for stdin"`
+}
+
+func cmdEdit(inv *invocation, o *editOpts) error {
 	var p service.Patch
-	fs.Visit(func(f *flag.Flag) {
-		switch f.Name {
-		case "title":
-			p.Title = title
-		case "type":
-			t := model.Type(*typ)
-			p.Type = &t
-		case "priority":
-			v := model.Priority(*prio)
-			p.Priority = &v
-		case "status":
-			v := model.Status(*status)
-			p.Status = &v
-		case "area":
-			p.Area = area
-		}
-	})
-	if p.Body, err = a.readBody(*body, *bodyFile); err != nil {
+	if inv.IsSet("title") {
+		p.Title = &o.Title
+	}
+	if inv.IsSet("type") {
+		p.Type = (*model.Type)(&o.Type)
+	}
+	if inv.IsSet("priority") {
+		p.Priority = (*model.Priority)(&o.Priority)
+	}
+	if inv.IsSet("status") {
+		p.Status = (*model.Status)(&o.Status)
+	}
+	if inv.IsSet("area") {
+		p.Area = &o.Area
+	}
+	var err error
+	if p.Body, err = inv.readBody(o.Body, o.BodyFile); err != nil {
 		return err
 	}
 	if p == (service.Patch{}) {
-		return errors.New("nothing to change")
+		return cli.WithHint(cli.UsageError(errors.New("nothing to change")), `run "j-task edit -h" for the fields`)
 	}
-	t, err := a.svc.Patch(pos[0], p)
+	t, err := inv.svc.Patch(inv.Args[0], p)
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(a.out, "updated %s\n", t.ID)
+	fmt.Fprintf(inv.Stdout, "updated %s\n", t.ID)
 	return nil
 }
 
-func (a *app) status(args []string) error {
-	if len(args) != 2 {
-		return errors.New("usage: j-task status <id> <triage|ready|in-progress|review|done|cancelled>")
-	}
-	s := model.Status(args[1])
-	t, err := a.svc.Patch(args[0], service.Patch{Status: &s})
+func cmdStatus(inv *invocation, _ *noOpts) error {
+	s := model.Status(inv.Args[1])
+	t, err := inv.svc.Patch(inv.Args[0], service.Patch{Status: &s})
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(a.out, "%s is now %s\n", t.ID, t.Status)
+	fmt.Fprintf(inv.Stdout, "%s is now %s\n", t.ID, t.Status)
 	return nil
 }
 
-// ---- rm ----
-
-func (a *app) rm(args []string) error {
-	if len(args) != 1 {
-		return errors.New("usage: j-task rm <id>  (permanent; consider `j-task status <id> cancelled`)")
-	}
-	if err := a.svc.DeleteTicket(args[0]); err != nil {
+func cmdRm(inv *invocation, _ *noOpts) error {
+	if err := inv.svc.DeleteTicket(inv.Args[0]); err != nil {
 		return err
 	}
-	fmt.Fprintf(a.out, "deleted %s\n", args[0])
+	fmt.Fprintf(inv.Stdout, "deleted %s\n", inv.Args[0])
 	return nil
 }
 
 // ---- sub ----
 
-func (a *app) sub(args []string) error {
-	const usage = "usage: j-task sub add <id> <title> [--step n] | start|done <id.n> [--force] | todo|rm <id.n> | step <id.n> <k> | note <id.n> <text> | ready <id>"
-	if len(args) < 2 {
-		return errors.New(usage)
-	}
-	cmd := args[0]
-	fs := flag.NewFlagSet("sub "+cmd, flag.ContinueOnError)
-	step := fs.Int("step", 0, "run in this step (shared step = parallel); default: a new last step")
-	force := fs.Bool("force", false, "start/finish even if the ticket is blocked or earlier steps aren't done")
-	rest := args[1:]
-	if cmd != "note" { // note text is free-form; don't treat its words as flags
-		var err error
-		if rest, err = parse(fs, rest); err != nil {
-			return err
-		}
-	}
-	if len(rest) == 0 {
-		return errors.New(usage)
-	}
-	switch cmd {
-	case "add":
-		if len(rest) < 2 {
-			return errors.New(usage)
-		}
-		t, n, err := a.svc.AddSubtask(rest[0], strings.Join(rest[1:], " "), *step)
-		if err != nil {
-			return err
-		}
-		fmt.Fprintf(a.out, "added %s.%d (step %d)\n", t.ID, n, t.Subtask(n).Step)
-		return nil
-	case "ready":
-		return a.subReady(rest[0])
-	}
-	id, n, err := model.ParseSubtaskID(rest[0])
+type subAddOpts struct {
+	Step int `flag:"step" help:"run in this step (shared step = parallel); default: a new last step"`
+}
+
+func cmdSubAdd(inv *invocation, o *subAddOpts) error {
+	t, n, err := inv.svc.AddSubtask(inv.Args[0], strings.Join(inv.Args[1:], " "), o.Step)
 	if err != nil {
 		return err
 	}
-	if n == 0 {
-		return fmt.Errorf("%q is a ticket id; subtasks look like %s.1", rest[0], rest[0])
-	}
-	var t *model.Ticket
-	switch cmd {
-	case "start":
-		t, err = a.svc.SetSubtaskStatus(id, n, model.SubtaskInProgress, *force)
-	case "done":
-		t, err = a.svc.SetSubtaskStatus(id, n, model.SubtaskDone, *force)
-	case "todo":
-		t, err = a.svc.SetSubtaskStatus(id, n, model.SubtaskTodo, false)
-	case "rm":
-		t, err = a.svc.RemoveSubtask(id, n)
-	case "step":
-		if len(rest) != 2 {
-			return errors.New(usage)
-		}
-		k, cerr := strconv.Atoi(rest[1])
-		if cerr != nil {
-			return fmt.Errorf("invalid step %q", rest[1])
-		}
-		if t, err = a.svc.SetSubtaskStep(id, n, k); err != nil {
-			return err
-		}
-		fmt.Fprintf(a.out, "%s.%d is now step %d\n", t.ID, n, t.Subtask(n).Step)
-		return nil
-	case "note":
-		if len(rest) < 2 {
-			return errors.New(usage)
-		}
-		t, err = a.svc.SetSubtaskNotes(id, n, strings.Join(rest[1:], " "))
-	default:
-		return errors.New(usage)
-	}
-	if err != nil {
-		return err
-	}
-	fmt.Fprintf(a.out, "updated %s.%d\n", t.ID, n)
+	fmt.Fprintf(inv.Stdout, "added %s.%d (step %d)\n", t.ID, n, t.Subtask(n).Step)
 	return nil
 }
 
-// subReady lists the subtasks that can be started now: todo, in the open
+func cmdSubStart(inv *invocation, o *forceFlag) error {
+	return inv.updateSubtask(func(id string, n int) (*model.Ticket, error) {
+		return inv.svc.SetSubtaskStatus(id, n, model.SubtaskInProgress, o.Force)
+	})
+}
+
+func cmdSubDone(inv *invocation, o *forceFlag) error {
+	return inv.updateSubtask(func(id string, n int) (*model.Ticket, error) {
+		return inv.svc.SetSubtaskStatus(id, n, model.SubtaskDone, o.Force)
+	})
+}
+
+func cmdSubTodo(inv *invocation, _ *noOpts) error {
+	return inv.updateSubtask(func(id string, n int) (*model.Ticket, error) {
+		return inv.svc.SetSubtaskStatus(id, n, model.SubtaskTodo, false)
+	})
+}
+
+func cmdSubRm(inv *invocation, _ *noOpts) error { return inv.updateSubtask(inv.svc.RemoveSubtask) }
+
+func cmdSubNote(inv *invocation, _ *noOpts) error {
+	return inv.updateSubtask(func(id string, n int) (*model.Ticket, error) {
+		return inv.svc.SetSubtaskNotes(id, n, strings.Join(inv.Args[1:], " "))
+	})
+}
+
+func (inv *invocation) updateSubtask(update func(id string, n int) (*model.Ticket, error)) error {
+	id, n, err := parseSubtaskID(inv.Args[0])
+	if err != nil {
+		return err
+	}
+	t, err := update(id, n)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(inv.Stdout, "updated %s.%d\n", t.ID, n)
+	return nil
+}
+
+func parseSubtaskID(s string) (id string, n int, err error) {
+	if id, n, err = model.ParseSubtaskID(s); err != nil {
+		return "", 0, cli.UsageError(err)
+	}
+	if n == 0 {
+		return "", 0, cli.UsageError(fmt.Errorf("%q is a ticket id; subtasks look like %s.1", s, s))
+	}
+	return id, n, nil
+}
+
+func cmdSubStep(inv *invocation, _ *noOpts) error {
+	id, n, err := parseSubtaskID(inv.Args[0])
+	if err != nil {
+		return err
+	}
+	step, err := strconv.Atoi(inv.Args[1])
+	if err != nil {
+		return cli.UsageError(fmt.Errorf("invalid step %q", inv.Args[1]))
+	}
+	t, err := inv.svc.SetSubtaskStep(id, n, step)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(inv.Stdout, "%s.%d is now step %d\n", t.ID, n, t.Subtask(n).Step)
+	return nil
+}
+
+// cmdSubReady lists the subtasks that can be started now: todo, in the open
 // step, on an unblocked ticket. Several lines mean they can run in parallel.
-func (a *app) subReady(id string) error {
-	t, err := a.svc.GetTicket(id)
+func cmdSubReady(inv *invocation, _ *noOpts) error {
+	t, err := inv.svc.GetTicket(inv.Args[0])
 	if err != nil {
 		return err
 	}
 	if len(t.BlockedBy) > 0 {
-		fmt.Fprintf(a.out, "%s is blocked by %s\n", t.ID, strings.Join(t.BlockedBy, ", "))
+		fmt.Fprintf(inv.Stdout, "%s is blocked by %s\n", t.ID, strings.Join(t.BlockedBy, ", "))
 		return nil
 	}
 	open := t.OpenStep()
 	if open == 0 {
-		fmt.Fprintln(a.out, "all subtasks are done")
+		fmt.Fprintln(inv.Stdout, "all subtasks are done")
 		return nil
 	}
 	any := false
 	for _, s := range t.Subtasks {
 		if s.Ready {
-			fmt.Fprintf(a.out, "%s.%d %s\n", t.ID, s.N, s.Title)
+			fmt.Fprintf(inv.Stdout, "%s.%d %s\n", t.ID, s.N, s.Title)
 			any = true
 		}
 	}
 	if !any {
-		fmt.Fprintf(a.out, "nothing to start: step %d is all in progress\n", open)
+		fmt.Fprintf(inv.Stdout, "nothing to start: step %d is all in progress\n", open)
 	}
 	return nil
 }
 
 // ---- dep ----
 
-func (a *app) dep(args []string) error {
-	const usage = "usage: j-task dep add <id> <dep-id>... | rm <id> <dep-id>"
-	if len(args) < 3 {
-		return errors.New(usage)
-	}
-	id := args[1]
-	switch args[0] {
-	case "add":
-		for _, d := range args[2:] {
-			if _, err := a.svc.AddDependency(id, d); err != nil {
-				return err
-			}
-			fmt.Fprintf(a.out, "%s now depends on %s\n", id, d)
-		}
-	case "rm":
-		if len(args) != 3 {
-			return errors.New(usage)
-		}
-		if _, err := a.svc.RemoveDependency(id, args[2]); err != nil {
+func cmdDepAdd(inv *invocation, _ *noOpts) error {
+	id := inv.Args[0]
+	for _, dep := range inv.Args[1:] {
+		if _, err := inv.svc.AddDependency(id, dep); err != nil {
 			return err
 		}
-		fmt.Fprintf(a.out, "%s no longer depends on %s\n", id, args[2])
-	default:
-		return errors.New(usage)
+		fmt.Fprintf(inv.Stdout, "%s now depends on %s\n", id, dep)
 	}
+	return nil
+}
+
+func cmdDepRm(inv *invocation, _ *noOpts) error {
+	id, dep := inv.Args[0], inv.Args[1]
+	if _, err := inv.svc.RemoveDependency(id, dep); err != nil {
+		return err
+	}
+	fmt.Fprintf(inv.Stdout, "%s no longer depends on %s\n", id, dep)
 	return nil
 }
 
 // ---- pr ----
 
-func (a *app) pr(args []string) error {
-	const usage = "usage: j-task pr add <id> <url> [--sub n] [--base <url>] | state <id> <url> <state> | rm <id> <url>"
-	if len(args) < 3 {
-		return errors.New(usage)
+type prAddOpts struct {
+	Sub  string `flag:"sub" value:"n" help:"subtask number this PR implements"`
+	Base string `flag:"base" value:"url" help:"URL of the (already linked) PR this one is stacked on"`
+}
+
+func cmdPRAdd(inv *invocation, o *prAddOpts) error {
+	id := inv.Args[0]
+	pr := model.PR{URL: inv.Args[1], Base: o.Base}
+	if o.Sub != "" {
+		var err error
+		if pr.Subtask, err = strconv.Atoi(strings.TrimPrefix(o.Sub, id+".")); err != nil {
+			return cli.UsageError(fmt.Errorf("invalid --sub %q", o.Sub))
+		}
 	}
-	cmd, rest := args[0], args[1:]
-	switch cmd {
-	case "add":
-		fs := flag.NewFlagSet("pr add", flag.ContinueOnError)
-		sub := fs.String("sub", "", "subtask number this PR implements")
-		base := fs.String("base", "", "URL of the (already linked) PR this one is stacked on")
-		pos, err := parse(fs, rest)
-		if err != nil {
-			return err
-		}
-		if len(pos) != 2 {
-			return errors.New(usage)
-		}
-		pr := model.PR{URL: pos[1], Base: *base}
-		if *sub != "" {
-			if pr.Subtask, err = strconv.Atoi(strings.TrimPrefix(*sub, pos[0]+".")); err != nil {
-				return fmt.Errorf("invalid --sub %q", *sub)
-			}
-		}
-		if _, err := a.svc.AddPR(pos[0], pr); err != nil {
-			return err
-		}
-		fmt.Fprintf(a.out, "linked PR to %s\n", pos[0])
-	case "state":
-		if len(rest) != 3 {
-			return errors.New(usage)
-		}
-		if _, err := a.svc.SetPRState(rest[0], rest[1], rest[2]); err != nil {
-			return err
-		}
-		fmt.Fprintf(a.out, "PR is now %s\n", rest[2])
-	case "rm":
-		if len(rest) != 2 {
-			return errors.New(usage)
-		}
-		if _, err := a.svc.RemovePR(rest[0], rest[1]); err != nil {
-			return err
-		}
-		fmt.Fprintf(a.out, "unlinked PR from %s\n", rest[0])
-	default:
-		return errors.New(usage)
+	if _, err := inv.svc.AddPR(id, pr); err != nil {
+		return err
 	}
+	fmt.Fprintf(inv.Stdout, "linked PR to %s\n", id)
+	return nil
+}
+
+func cmdPRState(inv *invocation, _ *noOpts) error {
+	state := inv.Args[2]
+	if _, err := inv.svc.SetPRState(inv.Args[0], inv.Args[1], state); err != nil {
+		return err
+	}
+	fmt.Fprintf(inv.Stdout, "PR is now %s\n", state)
+	return nil
+}
+
+func cmdPRRm(inv *invocation, _ *noOpts) error {
+	if _, err := inv.svc.RemovePR(inv.Args[0], inv.Args[1]); err != nil {
+		return err
+	}
+	fmt.Fprintf(inv.Stdout, "unlinked PR from %s\n", inv.Args[0])
 	return nil
 }
