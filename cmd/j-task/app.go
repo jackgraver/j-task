@@ -17,7 +17,7 @@ import (
 // The sections of the help, in order.
 const (
 	groupTickets  = "Tickets"
-	groupWork     = "Subtasks, dependencies and PRs"
+	groupWork     = "Subtasks, dependencies, PRs and sessions"
 	groupProjects = "Projects"
 	groupHelp     = "Help"
 )
@@ -80,7 +80,7 @@ func commands() []*command {
 		ticketCommand(command{Name: "find", Group: groupTickets, Args: "<words>...", MinArgs: 1, MaxArgs: cli.Unlimited,
 			Summary: "find a ticket by description (compact output)"}, findOpts{Limit: 5}, cmdFind),
 		ticketCommand(command{Name: "show", Group: groupTickets, Args: "<id>", MinArgs: 1, MaxArgs: 1,
-			Summary: "show a ticket, its subtasks and PRs"}, jsonFlag{}, cmdShow),
+			Summary: "show a ticket, its subtasks, PRs and sessions"}, jsonFlag{}, cmdShow),
 		ticketCommand(command{Name: "edit", Group: groupTickets, Args: "<id>", MinArgs: 1, MaxArgs: 1,
 			Summary: "change only the fields whose flags are given"}, editOpts{}, cmdEdit),
 		ticketCommand(command{Name: "status", Group: groupTickets, Args: "<id> <status>", MinArgs: 2, MaxArgs: 2,
@@ -119,6 +119,12 @@ func commands() []*command {
 				Summary: "set a linked PR's state"}, noOpts{}, cmdPRState),
 			ticketCommand(command{Name: "rm", Args: "<id> <url>", MinArgs: 2, MaxArgs: 2,
 				Summary: "unlink a PR"}, noOpts{}, cmdPRRm),
+		),
+		cli.NewGroup(command{Name: "session", Group: groupWork, Summary: "link the OpenCode sessions working on a ticket"},
+			ticketCommand(command{Name: "add", Args: "<id|id.n> [session]", MinArgs: 1, MaxArgs: 2,
+				Summary: "link a session to a ticket or subtask (default: the session this runs in)"}, noOpts{}, cmdSessionAdd),
+			ticketCommand(command{Name: "rm", Args: "<id|id.n> [session]", MinArgs: 1, MaxArgs: 2,
+				Summary: "unlink a session (default: the session this runs in)"}, noOpts{}, cmdSessionRm),
 		),
 
 		cli.NewGroup(command{Name: "project", Group: groupProjects, Summary: "register repos and their areas"},
