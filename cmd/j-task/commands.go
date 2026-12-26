@@ -18,8 +18,6 @@ import (
 	"j-task/internal/service"
 )
 
-const statuses = "triage|ready|in-progress|review|done|cancelled"
-
 type projectFlag struct {
 	Project string `flag:"p" value:"project" help:"project (default: inferred from cwd)"`
 }
@@ -48,6 +46,17 @@ func (o scopeFlags) filter(inv *invocation) (service.Filter, error) {
 	f.Project.Any = []string{here}
 	return f, err
 }
+
+// choice is a flag with a fixed set of values, which help and completion show.
+// It takes any text: the service rejects a bad value.
+type choice[T ~string] struct{ value T }
+
+func (c *choice[T]) UnmarshalText(text []byte) error {
+	c.value = T(text)
+	return nil
+}
+
+func (*choice[T]) Choices() []string { return service.Choices[T]() }
 
 func (inv *invocation) printJSON(v any) error {
 	enc := json.NewEncoder(inv.Stdout)
@@ -181,12 +190,12 @@ func cmdAreaRm(inv *invocation, o *areaRmOpts) error {
 
 type newOpts struct {
 	projectFlag
-	Title    string `flag:"title" help:"title (default: first line of the request)"`
-	Type     string `flag:"type" help:"one of: feature bug improvement chore refactor research docs test (default feature)"`
-	Priority string `flag:"priority" help:"urgent|high|medium|low (default medium)"`
-	Area     string `flag:"area" help:"the project's area this belongs to (default general; see j-task project area ls)"`
-	Body     string `flag:"body" help:"description"`
-	BodyFile string `flag:"body-file" value:"path" help:"read description from file, or - for stdin"`
+	Title    string                 `flag:"title" help:"title (default: first line of the request)"`
+	Type     choice[model.Type]     `flag:"type" value:"type" help:"kind of work, feature if not given"`
+	Priority choice[model.Priority] `flag:"priority" value:"priority" help:"medium if not given"`
+	Area     string                 `flag:"area" help:"the project's area this belongs to (default general; see j-task project area ls)"`
+	Body     string                 `flag:"body" help:"description"`
+	BodyFile string                 `flag:"body-file" value:"path" help:"read description from file, or - for stdin"`
 }
 
 func cmdNew(inv *invocation, o *newOpts) error {
@@ -200,7 +209,7 @@ func cmdNew(inv *invocation, o *newOpts) error {
 	}
 	in := service.CreateInput{
 		Project: project, Request: strings.Join(inv.Args, " "), Title: o.Title,
-		Type: model.Type(o.Type), Priority: model.Priority(o.Priority), Area: o.Area,
+		Type: o.Type.value, Priority: o.Priority.value, Area: o.Area,
 	}
 	if b != nil {
 		in.Body = *b
@@ -222,14 +231,14 @@ type lsOpts struct {
 	Type     service.Match[model.Type]     `flag:"type" value:"type,..." help:"only these types"`
 	Priority service.Match[model.Priority] `flag:"priority" value:"priority,..." help:"only these priorities"`
 	Area     service.Match[string]         `flag:"area" value:"area,..." help:"only these areas (general: tickets with none)"`
-	PR       service.Match[model.PRState]  `flag:"pr" value:"state,..." help:"by linked PRs: none, open (any open), merged (none left open), closed"`
+	PR       service.Match[model.PRState]  `flag:"pr" value:"state,..." help:"by linked PRs: open if any is, merged if none is left open"`
 	Ready    bool                          `flag:"ready" help:"hide tickets blocked by open dependencies"`
 	Blocked  bool                          `flag:"blocked" help:"only tickets blocked by open dependencies"`
 	Since    service.Age                   `flag:"since" value:"age" help:"updated within this long (12h, 7d, 2w)"`
 	Stale    service.Age                   `flag:"stale" value:"age" help:"not updated for this long (12h, 7d, 2w)"`
-	Sort     service.SortKey               `flag:"sort" value:"key" help:"priority (default), updated, created, status or id"`
+	Sort     service.SortKey               `flag:"sort" value:"key" help:"order, by priority if not given"`
 	Reverse  bool                          `flag:"reverse,r" help:"reverse the sort"`
-	Group    service.GroupKey              `flag:"group" value:"key" help:"print a section per status, priority, type, area or project"`
+	Group    service.GroupKey              `flag:"group" value:"key" help:"print a section per value of this"`
 	Limit    int                           `flag:"n" help:"max tickets, per section with --group (0: no limit)"`
 }
 
@@ -438,13 +447,13 @@ func cmdShow(inv *invocation, o *jsonFlag) error {
 // ---- edit / status ----
 
 type editOpts struct {
-	Title    string `flag:"title" help:"new title"`
-	Type     string `flag:"type" help:"feature|bug|improvement|chore|refactor|research|docs|test"`
-	Priority string `flag:"priority" help:"urgent|high|medium|low"`
-	Area     string `flag:"area" help:"the project's area (general clears it)"`
-	Status   string `flag:"status" help:"triage|ready|in-progress|review|done|cancelled"`
-	Body     string `flag:"body" help:"replace description"`
-	BodyFile string `flag:"body-file" value:"path" help:"replace description from file, or - for stdin"`
+	Title    string                 `flag:"title" help:"new title"`
+	Type     choice[model.Type]     `flag:"type" value:"type" help:"new type"`
+	Priority choice[model.Priority] `flag:"priority" value:"priority" help:"new priority"`
+	Area     string                 `flag:"area" help:"the project's area (general clears it)"`
+	Status   choice[model.Status]   `flag:"status" value:"status" help:"new status"`
+	Body     string                 `flag:"body" help:"replace description"`
+	BodyFile string                 `flag:"body-file" value:"path" help:"replace description from file, or - for stdin"`
 }
 
 func cmdEdit(inv *invocation, o *editOpts) error {
@@ -453,13 +462,13 @@ func cmdEdit(inv *invocation, o *editOpts) error {
 		p.Title = &o.Title
 	}
 	if inv.IsSet("type") {
-		p.Type = (*model.Type)(&o.Type)
+		p.Type = &o.Type.value
 	}
 	if inv.IsSet("priority") {
-		p.Priority = (*model.Priority)(&o.Priority)
+		p.Priority = &o.Priority.value
 	}
 	if inv.IsSet("status") {
-		p.Status = (*model.Status)(&o.Status)
+		p.Status = &o.Status.value
 	}
 	if inv.IsSet("area") {
 		p.Area = &o.Area

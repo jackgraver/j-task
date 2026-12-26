@@ -101,7 +101,7 @@ For a `triage` ticket you were asked to pick up:
   `j-task sub note api-12.2 "text"` (it replaces the previous note).
 - Stacked PRs: link them in order, each with `--base <url of the PR below it>`
   (the base must already be linked). `j-task pr state api-12 <url> merged`
-  updates a PR's state; `j-task pr rm api-12 <url>` unlinks one.
+  updates a PR's state (`open`, `merged` or `closed`); `j-task pr rm api-12 <url>` unlinks one.
 - When the last subtask is done and the PRs are open, `j-task status api-12 review`;
   when merged, `j-task status api-12 done`.
 

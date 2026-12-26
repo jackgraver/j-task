@@ -101,7 +101,7 @@ type PR struct {
 	URL     string `yaml:"url" json:"url"`
 	Subtask int    `yaml:"subtask,omitempty" json:"subtask,omitempty"`
 	Base    string `yaml:"base,omitempty" json:"base,omitempty"`
-	State   string `yaml:"state,omitempty" json:"state,omitempty"` // free-form: open, merged, closed
+	State   string `yaml:"state,omitempty" json:"state,omitempty"` // one of LinkedPRStates, though not enforced
 }
 
 // PRState sums up a ticket's linked PRs.
@@ -114,7 +114,10 @@ const (
 	PRClosed PRState = "closed" // all closed without merging
 )
 
-var PRStates = []PRState{PRNone, PROpen, PRMerged, PRClosed}
+// LinkedPRStates are the states one PR can have.
+var LinkedPRStates = []PRState{PROpen, PRMerged, PRClosed}
+
+var PRStates = append([]PRState{PRNone}, LinkedPRStates...)
 
 // PRState counts a PR in any state other than merged or closed as open.
 func (t *Ticket) PRState() PRState {
