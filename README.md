@@ -11,8 +11,19 @@ agent-facing manual.
 
 ## Install
 
-    make install     # ~/.local/bin/j-task (+ `jt` symlink)
+    make install     # ~/.local/bin/j-task (+ `jt` symlink), Tab completion
     j-task project add api ~/Projects/api
+
+### Tab completion
+
+For bash, with the bash-completion package. Run this once (`make install` does
+it for you, a j-cicd deploy doesn't), then open a new shell:
+
+    j-task completion install
+
+It completes commands, flags and their values, and ids, projects, areas and
+linked PRs, for both `j-task` and `jt`. The script asks the binary, so it
+doesn't need reinstalling after an update.
 
 ## Architecture
 

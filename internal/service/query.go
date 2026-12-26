@@ -45,35 +45,42 @@ func (m *Match[T]) UnmarshalText(text []byte) error {
 	return nil
 }
 
-// checkChoice rejects a value outside its type's fixed set. Plain strings
-// (projects, areas) have none; ListTickets checks those against the store.
-func checkChoice(v any) error {
-	switch v := v.(type) {
+func (Match[T]) Choices() []string { return Choices[T]() }
+
+// Choices are the values of a type with a fixed set. Plain strings (projects,
+// areas) have none; ListTickets checks those against the store.
+func Choices[T ~string]() []string {
+	switch any(T("")).(type) {
 	case model.Status:
-		return oneOf(v, model.Statuses)
+		return Strings(model.Statuses)
 	case model.Type:
-		return oneOf(v, model.Types)
+		return Strings(model.Types)
 	case model.Priority:
-		return oneOf(v, model.Priorities)
+		return Strings(model.Priorities)
 	case model.PRState:
-		return oneOf(v, model.PRStates)
+		return Strings(model.PRStates)
+	case SortKey:
+		return Strings(SortKeys)
+	case GroupKey:
+		return Strings(GroupKeys)
 	}
 	return nil
 }
 
-func oneOf[T ~string](v T, choices []T) error {
-	if !slices.Contains(choices, v) {
-		return fmt.Errorf("unknown value %q (one of %s)", v, joinStrings(choices))
+func checkChoice[T ~string](v T) error {
+	choices := Choices[T]()
+	if choices != nil && !slices.Contains(choices, string(v)) {
+		return fmt.Errorf("unknown value %q (one of %s)", v, strings.Join(choices, ", "))
 	}
 	return nil
 }
 
-func joinStrings[T ~string](xs []T) string {
+func Strings[T ~string](xs []T) []string {
 	ss := make([]string, len(xs))
 	for i, x := range xs {
 		ss[i] = string(x)
 	}
-	return strings.Join(ss, ", ")
+	return ss
 }
 
 // Age is a duration written in hours, days or weeks: "12h", "7d", "2w".
@@ -111,8 +118,10 @@ var SortKeys = []SortKey{SortPriority, SortUpdated, SortCreated, SortStatus, Sor
 
 func (k *SortKey) UnmarshalText(text []byte) error {
 	*k = SortKey(text)
-	return oneOf(*k, SortKeys)
+	return checkChoice(*k)
 }
+
+func (SortKey) Choices() []string { return Choices[SortKey]() }
 
 var statusOrder = []model.Status{model.StatusReview, model.StatusInProgress, model.StatusReady,
 	model.StatusTriage, model.StatusDone, model.StatusCancelled}
@@ -162,8 +171,10 @@ var GroupKeys = []GroupKey{GroupStatus, GroupPriority, GroupType, GroupArea, Gro
 
 func (k *GroupKey) UnmarshalText(text []byte) error {
 	*k = GroupKey(text)
-	return oneOf(*k, GroupKeys)
+	return checkChoice(*k)
 }
+
+func (GroupKey) Choices() []string { return Choices[GroupKey]() }
 
 func (k GroupKey) name(t *model.Ticket) string {
 	switch k {
