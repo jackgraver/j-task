@@ -1,5 +1,5 @@
-github.com/jackgraver/j-cli v0.1.0 h1:FOEP/P1gY+hVIzy8ob2LNQOeCQp7sVNNlaIa9Yzai8M=
-github.com/jackgraver/j-cli v0.1.0/go.mod h1:awcmCjgWOtHjra8WOdQAvTYqLSSM1TZ0kMlGOkzEOYc=
+github.com/jackgraver/j-cli v0.2.0 h1:k+gOUaUtCiBGtTb5r6xSI7zLGsYpWmcuZEgS9R/x7yM=
+github.com/jackgraver/j-cli v0.2.0/go.mod h1:awcmCjgWOtHjra8WOdQAvTYqLSSM1TZ0kMlGOkzEOYc=
 gopkg.in/check.v1 v0.0.0-20161208181325-20d25e280405 h1:yhCVgyC4o1eVCa2tZl7eS0r+SDo693bJlVdllGtEeKM=
 gopkg.in/check.v1 v0.0.0-20161208181325-20d25e280405/go.mod h1:Co6ibVJAznAaIkqp8huTwlJQCZ016jof/cbN4VW5Yz0=
 gopkg.in/yaml.v3 v3.0.1 h1:fxVm/GzAzEWqLHuvctI91KS9hhNmmWOoWu0XTYJS7CA=
