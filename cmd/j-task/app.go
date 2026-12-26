@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"strings"
 
 	cli "github.com/jackgraver/j-cli"
 	"github.com/jackgraver/j-cli/guide"
@@ -71,18 +72,36 @@ func newApp(stdin io.Reader) (*cli.App[*invocation], error) {
 	}, nil
 }
 
+func examples(lines ...string) string {
+	return "Examples:\n  " + strings.Join(lines, "\n  ")
+}
+
 func commands() []*command {
 	return []*command{
 		ticketCommand(command{Name: "new", Group: groupTickets, Args: "<request>...", MinArgs: 1, MaxArgs: cli.Unlimited,
-			Summary: "create a ticket (status: triage) from a rough request"}, newOpts{}, cmdNew),
+			Summary: "create a ticket (status: triage) from a rough request",
+			Details: examples(
+				`j-task new "login redirect loops on expired session"   # inside a registered repo`,
+				`j-task new "login redirect loops on expired session" -p api --type bug`,
+				`j-task new "export invoices as CSV" -p api --priority high --body "Finance needs it monthly."`,
+			)}, newOpts{}, cmdNew),
 		ticketCommand(command{Name: "ls", Aliases: []string{"list"}, Group: groupTickets, Args: "[words]...", MaxArgs: cli.Unlimited,
-			Summary: "list tickets across projects, filtered, sorted and grouped"}, lsOpts{}, cmdLs),
+			Summary: "list tickets across projects, filtered, sorted and grouped",
+			Details: examples(
+				`j-task ls --here --status ready,in-progress`,
+				`j-task ls login -p api --type bug --all   # open and closed bugs mentioning login`,
+				`j-task ls --status '!triage' --group project -n 5`,
+			)}, lsOpts{}, cmdLs),
 		ticketCommand(command{Name: "find", Group: groupTickets, Args: "<words>...", MinArgs: 1, MaxArgs: cli.Unlimited,
 			Summary: "find a ticket by description (compact output)"}, findOpts{Limit: 5}, cmdFind),
 		ticketCommand(command{Name: "show", Group: groupTickets, Args: "<id>", MinArgs: 1, MaxArgs: 1,
 			Summary: "show a ticket, its subtasks and PRs"}, jsonFlag{}, cmdShow),
 		ticketCommand(command{Name: "edit", Group: groupTickets, Args: "<id>", MinArgs: 1, MaxArgs: 1,
-			Summary: "change only the fields whose flags are given"}, editOpts{}, cmdEdit),
+			Summary: "change only the fields whose flags are given",
+			Details: examples(
+				`j-task edit api-12 --title "Fix login redirect loop" --priority high`,
+				`j-task edit api-12 --body-file notes.md`,
+			)}, editOpts{}, cmdEdit),
 		ticketCommand(command{Name: "status", Group: groupTickets, Args: "<id> <status>", MinArgs: 2, MaxArgs: 2,
 			Summary: "set a ticket's status: " + statuses}, noOpts{}, cmdStatus),
 		ticketCommand(command{Name: "rm", Aliases: []string{"delete"}, Group: groupTickets, Args: "<id>", MinArgs: 1, MaxArgs: 1,
@@ -90,7 +109,11 @@ func commands() []*command {
 
 		cli.NewGroup(command{Name: "sub", Group: groupWork, Summary: "manage subtasks"},
 			ticketCommand(command{Name: "add", Args: "<id> <title>...", MinArgs: 2, MaxArgs: cli.Unlimited,
-				Summary: "add a subtask"}, subAddOpts{}, cmdSubAdd),
+				Summary: "add a subtask",
+				Details: examples(
+					`j-task sub add api-12 "Reproduce the loop in a test"`,
+					`j-task sub add api-12 "Update the docs" --step 2   # alongside whatever else is in step 2`,
+				)}, subAddOpts{}, cmdSubAdd),
 			ticketCommand(command{Name: "start", Args: "<id.n>", MinArgs: 1, MaxArgs: 1,
 				Summary: "mark a subtask in progress"}, forceFlag{}, cmdSubStart),
 			ticketCommand(command{Name: "done", Args: "<id.n>", MinArgs: 1, MaxArgs: 1,
@@ -108,13 +131,20 @@ func commands() []*command {
 		),
 		cli.NewGroup(command{Name: "dep", Group: groupWork, Summary: "tickets this one waits for"},
 			ticketCommand(command{Name: "add", Args: "<id> <dep-id>...", MinArgs: 2, MaxArgs: cli.Unlimited,
-				Summary: "make a ticket wait until others close"}, noOpts{}, cmdDepAdd),
+				Summary: "make a ticket wait until others close",
+				Details: examples(
+					`j-task dep add api-12 api-9 web-3   # api-12 waits for both`,
+				)}, noOpts{}, cmdDepAdd),
 			ticketCommand(command{Name: "rm", Args: "<id> <dep-id>", MinArgs: 2, MaxArgs: 2,
 				Summary: "stop waiting for a ticket"}, noOpts{}, cmdDepRm),
 		),
 		cli.NewGroup(command{Name: "pr", Group: groupWork, Summary: "link PRs (and stacks) to a ticket"},
 			ticketCommand(command{Name: "add", Args: "<id> <url>", MinArgs: 2, MaxArgs: 2,
-				Summary: "link a PR"}, prAddOpts{}, cmdPRAdd),
+				Summary: "link a PR",
+				Details: examples(
+					`j-task pr add api-12 https://github.com/acme/api/pull/41 --sub 2`,
+					`j-task pr add api-12 https://github.com/acme/api/pull/42 --base https://github.com/acme/api/pull/41`,
+				)}, prAddOpts{}, cmdPRAdd),
 			ticketCommand(command{Name: "state", Args: "<id> <url> <state>", MinArgs: 3, MaxArgs: 3,
 				Summary: "set a linked PR's state"}, noOpts{}, cmdPRState),
 			ticketCommand(command{Name: "rm", Args: "<id> <url>", MinArgs: 2, MaxArgs: 2,

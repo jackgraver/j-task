@@ -70,6 +70,7 @@ func TestHelpAndUsageErrorsDoNotTouchTheData(t *testing.T) {
 		want string // in stdout for exit 0, else in stderr
 	}{
 		{"new -h", 0, "Usage: j-task new <request>... [flags]"},
+		{"new -h", 0, "Examples:\n  j-task new \""},
 		{"rm -h", 0, "Usage: j-task rm <id>"},
 		{"project area add -h", 0, "Usage: j-task project area add <area>... [flags]"},
 		{"--version", 0, "\n"},
