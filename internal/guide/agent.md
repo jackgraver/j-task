@@ -45,9 +45,11 @@ matches this version. Prefer asking the tool over trusting remembered details:
   maintenance with no user-visible change (deps, CI, tooling); `refactor`
   restructure with no behaviour change; `research` an investigation whose
   output is a written answer, not code; `docs` documentation only; `test`
-  add or fix tests only; `agent-issue` something that makes AI agents work
-  badly (unclear instructions, missing context, awkward tooling, a repeated
-  mistake), as opposed to a `bug` in the product itself.
+  add or fix tests only; `agent-issue` something that slowed an agent down or
+  had to be worked around during a task (flaky test, broken script, stale doc,
+  awkward or missing API, poor developer experience). File it under the project
+  that caused it, saying what happened, how to reproduce it, what it cost and
+  any workaround used.
 - Statuses: `triage` (raw request) -> `ready` (described, has subtasks) ->
   `in-progress` -> `review` (PR open) -> `done`, or `cancelled`.
 - Priority: `urgent`, `high`, `medium`, `low`.
