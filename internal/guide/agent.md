@@ -45,7 +45,9 @@ matches this version. Prefer asking the tool over trusting remembered details:
   maintenance with no user-visible change (deps, CI, tooling); `refactor`
   restructure with no behaviour change; `research` an investigation whose
   output is a written answer, not code; `docs` documentation only; `test`
-  add or fix tests only.
+  add or fix tests only; `agent-issue` something that makes AI agents work
+  badly (unclear instructions, missing context, awkward tooling, a repeated
+  mistake), as opposed to a `bug` in the product itself.
 - Statuses: `triage` (raw request) -> `ready` (described, has subtasks) ->
   `in-progress` -> `review` (PR open) -> `done`, or `cancelled`.
 - Priority: `urgent`, `high`, `medium`, `low`.

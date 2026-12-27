@@ -63,9 +63,10 @@ const (
 	TypeResearch    Type = "research"    // investigation; output is a written answer
 	TypeDocs        Type = "docs"        // documentation only
 	TypeTest        Type = "test"        // add or fix tests only
+	TypeAgentIssue  Type = "agent-issue" // agents working badly: instructions, tooling, missing context
 )
 
-var Types = []Type{TypeFeature, TypeBug, TypeImprovement, TypeChore, TypeRefactor, TypeResearch, TypeDocs, TypeTest}
+var Types = []Type{TypeFeature, TypeBug, TypeImprovement, TypeChore, TypeRefactor, TypeResearch, TypeDocs, TypeTest, TypeAgentIssue}
 
 func (t Type) Valid() bool { return contains(Types, t) }
 
