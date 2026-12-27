@@ -19,7 +19,7 @@ guide's command reference come from it through
 
 ## Build and deploy
 
-j-task installs itself through j-cicd (`.cicd.yaml`): `j-cicd run j-task --plan`,
-then `j-cicd guide` for how to run it. Work on a branch, merge to `main`, then deploy.
+j-task installs itself through j-cicd (`.cicd.yaml`): `j-cicd deploy j-task --plan`,
+then `j-cicd guide` for how to deploy it. Work on a branch, merge to `main`, then deploy.
 
 Commit messages: Conventional Commits (`feat:`, `fix:`, `refactor:`, `docs:`, `test:`, `chore:`).
