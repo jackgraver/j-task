@@ -57,7 +57,7 @@ func TestCompletion(t *testing.T) {
 	const (
 		open     = "api-1 api-2 web-1"
 		statuses = "triage ready in-progress review done cancelled"
-		types    = "feature bug improvement chore refactor research docs test"
+		types    = "feature bug improvement chore refactor research docs test agent-issue"
 		prs      = "https://x.test/pull/1 https://x.test/pull/2"
 	)
 	for line, want := range map[string]string{
@@ -110,7 +110,7 @@ func TestCompletion(t *testing.T) {
 		"ls -p api,web --area ":   "general diet gym pages",
 		"ls -p !web --area ":      "general diet gym",
 		"ls --status ready,!tr":   "ready,!triage",
-		"ls --type bug,":          "bug,feature bug,improvement bug,chore bug,refactor bug,research bug,docs bug,test",
+		"ls --type bug,":          "bug,feature bug,improvement bug,chore bug,refactor bug,research bug,docs bug,test bug,agent-issue",
 		"ls --priority u":         "urgent",
 		"ls --pr ":                "none open merged closed",
 		"ls --sort ":              "priority updated created status id",
