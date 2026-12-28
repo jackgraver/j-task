@@ -25,9 +25,7 @@ const (
 	groupHelp     = "Help"
 )
 
-const intro = `j-task - tickets across all your projects (CLI + agent focused)
-
-Agents: read "j-task guide --short" first.`
+const intro = `j-task - tickets across all your projects (CLI + agent focused)`
 
 const outro = `Ids look like api-12, and subtask ids like api-12.2.
 Data lives in $J_TASK_HOME (default ~/.j-task).`

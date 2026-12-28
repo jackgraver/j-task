@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	jguide "github.com/jackgraver/j-cli/guide"
+
 	"j-task/internal/guide"
 	"j-task/internal/model"
 )
@@ -13,6 +15,12 @@ import (
 var guideMustMention = []string{
 	"project", "new", "find", "ls", "show", "edit", "status", "rm", "sub", "dep", "pr", "guide", "version", "ready", "step",
 	"--json", "--here", "--all", "--status", "--type", "--priority", "--title", "--body-file", "--sub", "--base", "--short", "--step", "--force", "--ready", "--area", "-p", "--sort", "--group", "--since", "--stale", "--blocked", "--pr", "area add", "general",
+}
+
+func TestGuideIsValid(t *testing.T) {
+	if err := (jguide.Doc{Text: guide.Text()}).Check(); err != nil {
+		t.Error(err)
+	}
 }
 
 func TestGuideMentionsCommandsAndFlags(t *testing.T) {
