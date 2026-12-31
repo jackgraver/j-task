@@ -55,8 +55,10 @@ func Choices[T ~string]() []string {
 		return Strings(model.Statuses)
 	case model.Type:
 		return Strings(model.Types)
-	case model.Priority:
-		return Strings(model.Priorities)
+	case model.Harm:
+		return Strings(model.Harms)
+	case model.Source:
+		return Strings(model.Sources)
 	case model.PRState:
 		return Strings(model.PRStates)
 	case SortKey:
@@ -102,19 +104,19 @@ func (a *Age) UnmarshalText(text []byte) error {
 	return nil
 }
 
-// SortKey is an order for tickets. Ties go by priority, then most recently
-// updated.
+// SortKey is an order for tickets. Ties go in the
+// order of `next`.
 type SortKey string
 
 const (
-	SortPriority SortKey = "priority" // urgent first
-	SortUpdated  SortKey = "updated"  // newest first
-	SortCreated  SortKey = "created"  // newest first
-	SortStatus   SortKey = "status"   // closest to finished first, closed last
-	SortID       SortKey = "id"       // by project, then number
+	SortNext    SortKey = "next"    // what to do first, see nextRule
+	SortUpdated SortKey = "updated" // newest first
+	SortCreated SortKey = "created" // newest first
+	SortStatus  SortKey = "status"  // closest to finished first, closed last
+	SortID      SortKey = "id"      // by project, then number
 )
 
-var SortKeys = []SortKey{SortPriority, SortUpdated, SortCreated, SortStatus, SortID}
+var SortKeys = []SortKey{SortNext, SortUpdated, SortCreated, SortStatus, SortID}
 
 func (k *SortKey) UnmarshalText(text []byte) error {
 	*k = SortKey(text)
@@ -130,7 +132,7 @@ func compareIn[T comparable](order []T, a, b T) int {
 	return cmp.Compare(slices.Index(order, a), slices.Index(order, b))
 }
 
-func (k SortKey) compare(a, b *model.Ticket) int {
+func (k SortKey) compare(a, b *model.Ticket, now time.Time) int {
 	switch k {
 	case SortUpdated:
 		return b.Updated.Compare(a.Updated)
@@ -143,31 +145,31 @@ func (k SortKey) compare(a, b *model.Ticket) int {
 		_, n, _ := model.ParseID(b.ID)
 		return cmp.Or(cmp.Compare(a.Project, b.Project), cmp.Compare(m, n))
 	default:
-		return cmp.Compare(a.Priority.Rank(), b.Priority.Rank())
+		return compareNext(a, b, now)
 	}
 }
 
-func sortTickets(ts []*model.Ticket, by SortKey, reverse bool) {
+func sortTickets(ts []*model.Ticket, by SortKey, reverse bool, now time.Time) {
 	slices.SortStableFunc(ts, func(a, b *model.Ticket) int {
-		order := by.compare(a, b)
+		order := by.compare(a, b, now)
 		if reverse {
 			order = -order
 		}
-		return cmp.Or(order, SortPriority.compare(a, b), SortUpdated.compare(a, b))
+		return cmp.Or(order, compareNext(a, b, now))
 	})
 }
 
 type GroupKey string
 
 const (
-	GroupStatus   GroupKey = "status"
-	GroupPriority GroupKey = "priority"
-	GroupType     GroupKey = "type"
-	GroupArea     GroupKey = "area"
-	GroupProject  GroupKey = "project"
+	GroupStatus  GroupKey = "status"
+	GroupHarm    GroupKey = "harm"
+	GroupType    GroupKey = "type"
+	GroupArea    GroupKey = "area"
+	GroupProject GroupKey = "project"
 )
 
-var GroupKeys = []GroupKey{GroupStatus, GroupPriority, GroupType, GroupArea, GroupProject}
+var GroupKeys = []GroupKey{GroupStatus, GroupHarm, GroupType, GroupArea, GroupProject}
 
 func (k *GroupKey) UnmarshalText(text []byte) error {
 	*k = GroupKey(text)
@@ -180,8 +182,8 @@ func (k GroupKey) name(t *model.Ticket) string {
 	switch k {
 	case GroupStatus:
 		return string(t.Status)
-	case GroupPriority:
-		return string(t.Priority)
+	case GroupHarm:
+		return string(t.Harm)
 	case GroupType:
 		return string(t.Type)
 	case GroupArea:
@@ -194,9 +196,9 @@ func (k GroupKey) name(t *model.Ticket) string {
 func (k GroupKey) compare(a, b *model.Ticket) int {
 	switch k {
 	case GroupStatus:
-		return SortStatus.compare(a, b)
-	case GroupPriority:
-		return SortPriority.compare(a, b)
+		return compareIn(statusOrder, a.Status, b.Status)
+	case GroupHarm:
+		return compareIn(model.Harms, a.Harm, b.Harm)
 	case GroupType:
 		return compareIn(model.Types, a.Type, b.Type)
 	default:
@@ -226,12 +228,13 @@ func GroupTickets(ts []*model.Ticket, by GroupKey) []TicketGroup {
 }
 
 // Filter picks and orders tickets. The zero value is every open ticket that
-// isn't parked as someday, by priority.
+// isn't parked as someday, in the order of `next`.
 type Filter struct {
 	Project   Match[string]
 	Status    Match[model.Status]
 	Type      Match[model.Type]
-	Priority  Match[model.Priority]
+	Harm      Match[model.Harm]
+	Source    Match[model.Source]
 	Area      Match[string] // "general" matches tickets with no area
 	PR        Match[model.PRState]
 	Words     string // every word must appear, as in Find
@@ -252,7 +255,7 @@ func (f Filter) hasStatus(s model.Status) bool {
 	if f.AllStates || len(f.Status.Any) > 0 {
 		return true
 	}
-	return s.Open() && (f.Someday || s != model.StatusSomeday)
+	return s.Active() || f.Someday && s == model.StatusSomeday
 }
 
 func (f Filter) has(t *model.Ticket, now time.Time) bool {
@@ -261,7 +264,8 @@ func (f Filter) has(t *model.Ticket, now time.Time) bool {
 	return f.Project.Has(t.Project) &&
 		f.hasStatus(t.Status) &&
 		f.Type.Has(t.Type) &&
-		f.Priority.Has(t.Priority) &&
+		f.Harm.Has(t.Harm) &&
+		f.Source.Has(t.Source) &&
 		f.Area.Has(t.AreaOf()) &&
 		f.PR.Has(t.PRState()) &&
 		!(f.Ready && blocked) &&
@@ -322,6 +326,7 @@ func (s *Service) ListTickets(f Filter) ([]*model.Ticket, error) {
 	for _, t := range ts {
 		known[t.ID] = t
 	}
+	countUnblocks(ts, known)
 	get := s.lookup(known)
 	now := s.Now()
 	var out []*model.Ticket
@@ -333,7 +338,7 @@ func (s *Service) ListTickets(f Filter) ([]*model.Ticket, error) {
 			out = append(out, t)
 		}
 	}
-	sortTickets(out, f.Sort, f.Reverse)
+	sortTickets(out, f.Sort, f.Reverse, now)
 	return out, nil
 }
 

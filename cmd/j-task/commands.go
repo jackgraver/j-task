@@ -30,15 +30,26 @@ type forceFlag struct {
 	Force bool `flag:"force" help:"go ahead even if the ticket is blocked or earlier steps aren't done"`
 }
 
-// scopeFlags narrow which tickets ls and find look at.
-type scopeFlags struct {
+// projectScope narrows a listing to some projects.
+type projectScope struct {
 	Project service.Match[string] `flag:"p" value:"project,..." help:"only these projects"`
 	Here    bool                  `flag:"here" help:"only the project for the current directory"`
-	All     bool                  `flag:"all" help:"include someday, done and cancelled"`
+}
+
+// scopeFlags narrow which tickets ls and find look at.
+type scopeFlags struct {
+	projectScope
+	All bool `flag:"all" help:"include someday, done and cancelled"`
 }
 
 func (o scopeFlags) filter(inv *invocation) (service.Filter, error) {
-	f := service.Filter{Project: o.Project, AllStates: o.All}
+	f, err := o.projectScope.filter(inv)
+	f.AllStates = o.All
+	return f, err
+}
+
+func (o projectScope) filter(inv *invocation) (service.Filter, error) {
+	f := service.Filter{Project: o.Project}
 	if !o.Here || len(o.Project.Any) > 0 {
 		return f, nil
 	}
@@ -190,12 +201,13 @@ func cmdAreaRm(inv *invocation, o *areaRmOpts) error {
 
 type newOpts struct {
 	projectFlag
-	Title    string                 `flag:"title" help:"title (default: first line of the request)"`
-	Type     choice[model.Type]     `flag:"type" value:"type" help:"kind of work, feature if not given"`
-	Priority choice[model.Priority] `flag:"priority" value:"priority" help:"medium if not given"`
-	Area     string                 `flag:"area" help:"the project's area this belongs to (default general; see j-task project area ls)"`
-	Body     string                 `flag:"body" help:"description"`
-	BodyFile string                 `flag:"body-file" value:"path" help:"read description from file, or - for stdin"`
+	Title    string               `flag:"title" help:"title (default: first line of the request)"`
+	Type     choice[model.Type]   `flag:"type" value:"type" help:"kind of work, feature if not given"`
+	Harm     choice[model.Harm]   `flag:"harm" value:"harm" help:"what happens if this is never done, none if not given"`
+	Source   choice[model.Source] `flag:"source" value:"source" help:"who wanted it (default: user when typed in a terminal, else agent)"`
+	Area     string               `flag:"area" help:"the project's area this belongs to (default general; see j-task project area ls)"`
+	Body     string               `flag:"body" help:"description"`
+	BodyFile string               `flag:"body-file" value:"path" help:"read description from file, or - for stdin"`
 }
 
 func cmdNew(inv *invocation, o *newOpts) error {
@@ -209,7 +221,10 @@ func cmdNew(inv *invocation, o *newOpts) error {
 	}
 	in := service.CreateInput{
 		Project: project, Request: strings.Join(inv.Args, " "), Title: o.Title,
-		Type: o.Type.value, Priority: o.Priority.value, Area: o.Area,
+		Type: o.Type.value, Harm: o.Harm.value, Source: o.Source.value, Area: o.Area,
+	}
+	if in.Source == "" && isTerminal(inv.Stdout) {
+		in.Source = model.SourceUser
 	}
 	if b != nil {
 		in.Body = *b
@@ -218,8 +233,18 @@ func cmdNew(inv *invocation, o *newOpts) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(inv.Stdout, "created %s: %s (triage)\n", t.ID, t.Title)
+	fmt.Fprintf(inv.Stdout, "created %s: %s (%s, harm: %s, source: %s)\n", t.ID, t.Title, t.Status, t.Harm, t.Source)
 	return nil
+}
+
+// isTerminal tells the user's shell from an agent's, whose output is captured.
+func isTerminal(w io.Writer) bool {
+	f, ok := w.(*os.File)
+	if !ok {
+		return false
+	}
+	info, err := f.Stat()
+	return err == nil && info.Mode()&os.ModeCharDevice != 0
 }
 
 // ---- ls ----
@@ -227,19 +252,20 @@ func cmdNew(inv *invocation, o *newOpts) error {
 type lsOpts struct {
 	scopeFlags
 	jsonFlag
-	Status   service.Match[model.Status]   `flag:"status" value:"status,..." help:"only these statuses ('!triage' excludes, here and in the other lists)"`
-	Type     service.Match[model.Type]     `flag:"type" value:"type,..." help:"only these types"`
-	Priority service.Match[model.Priority] `flag:"priority" value:"priority,..." help:"only these priorities"`
-	Area     service.Match[string]         `flag:"area" value:"area,..." help:"only these areas (general: tickets with none)"`
-	PR       service.Match[model.PRState]  `flag:"pr" value:"state,..." help:"by linked PRs: open if any is, merged if none is left open"`
-	Ready    bool                          `flag:"ready" help:"hide tickets blocked by open dependencies"`
-	Blocked  bool                          `flag:"blocked" help:"only tickets blocked by open dependencies"`
-	Since    service.Age                   `flag:"since" value:"age" help:"updated within this long (12h, 7d, 2w)"`
-	Stale    service.Age                   `flag:"stale" value:"age" help:"not updated for this long (12h, 7d, 2w)"`
-	Sort     service.SortKey               `flag:"sort" value:"key" help:"order, by priority if not given"`
-	Reverse  bool                          `flag:"reverse,r" help:"reverse the sort"`
-	Group    service.GroupKey              `flag:"group" value:"key" help:"print a section per value of this"`
-	Limit    int                           `flag:"n" help:"max tickets, per section with --group (0: no limit)"`
+	Status  service.Match[model.Status]  `flag:"status" value:"status,..." help:"only these statuses ('!triage' excludes, here and in the other lists)"`
+	Type    service.Match[model.Type]    `flag:"type" value:"type,..." help:"only these types"`
+	Harm    service.Match[model.Harm]    `flag:"harm" value:"harm,..." help:"only these harms"`
+	Source  service.Match[model.Source]  `flag:"source" value:"source,..." help:"only tickets wanted by these"`
+	Area    service.Match[string]        `flag:"area" value:"area,..." help:"only these areas (general: tickets with none)"`
+	PR      service.Match[model.PRState] `flag:"pr" value:"state,..." help:"by linked PRs: open if any is, merged if none is left open"`
+	Ready   bool                         `flag:"ready" help:"hide tickets blocked by open dependencies"`
+	Blocked bool                         `flag:"blocked" help:"only tickets blocked by open dependencies"`
+	Since   service.Age                  `flag:"since" value:"age" help:"updated within this long (12h, 7d, 2w)"`
+	Stale   service.Age                  `flag:"stale" value:"age" help:"not updated for this long (12h, 7d, 2w)"`
+	Sort    service.SortKey              `flag:"sort" value:"key" help:"order, as in next if not given"`
+	Reverse bool                         `flag:"reverse,r" help:"reverse the sort"`
+	Group   service.GroupKey             `flag:"group" value:"key" help:"print a section per value of this"`
+	Limit   int                          `flag:"n" help:"max tickets, per section with --group (0: no limit)"`
 }
 
 func (o *lsOpts) check() error {
@@ -262,7 +288,7 @@ func cmdLs(inv *invocation, o *lsOpts) error {
 	if err != nil {
 		return err
 	}
-	f.Status, f.Type, f.Priority, f.Area, f.PR = o.Status, o.Type, o.Priority, o.Area, o.PR
+	f.Status, f.Type, f.Harm, f.Source, f.Area, f.PR = o.Status, o.Type, o.Harm, o.Source, o.Area, o.PR
 	f.Ready, f.Blocked, f.Since, f.Stale = o.Ready, o.Blocked, o.Since, o.Stale
 	f.Sort, f.Reverse = o.Sort, o.Reverse
 	f.Words = strings.Join(inv.Args, " ")
@@ -299,7 +325,7 @@ func (inv *invocation) printTickets(groups []service.TicketGroup, o *lsOpts) err
 	// One table for every group, so the columns line up across sections.
 	var table strings.Builder
 	w := tabwriter.NewWriter(&table, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "ID\tPRIO\tSTATUS\tTYPE\tAREA\tSUB\tPRS\tUPDATED\tTITLE")
+	fmt.Fprintln(w, "ID\tHARM\tSTATUS\tTYPE\tAREA\tSUB\tPRS\tUPDATED\tTITLE")
 	now := inv.svc.Now()
 	for _, g := range groups {
 		for _, t := range g.Tickets[:o.applyLimit(len(g.Tickets))] {
@@ -336,9 +362,11 @@ func printRow(w io.Writer, t *model.Ticket, now time.Time) {
 	if len(t.BlockedBy) > 0 {
 		status += " (blocked)"
 	}
-	title := strings.Join(strings.Fields(t.Title), " ")
-	fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%d\t%s\t%s\n", t.ID, t.Priority, status, t.Type, t.AreaOf(), sub, len(t.PRs),
-		shortAge(now.Sub(t.Updated)), title)
+	if t.Held(now) {
+		status += fmt.Sprintf(" (held %s)", shortAge(t.HeldUntil.Sub(now).Round(time.Hour)))
+	}
+	fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%d\t%s\t%s\n", t.ID, t.Harm, status, t.Type, t.AreaOf(), sub, len(t.PRs),
+		shortAge(now.Sub(t.Updated)), oneLine(t.Title))
 }
 
 func shortAge(d time.Duration) string {
@@ -351,6 +379,87 @@ func shortAge(d time.Duration) string {
 		return fmt.Sprintf("%dd", int(d.Hours()/24))
 	}
 }
+
+// ---- next / hold ----
+
+type nextOpts struct {
+	projectScope
+	jsonFlag
+	Limit int `flag:"n" help:"max tickets (0: no limit)"`
+}
+
+func cmdNext(inv *invocation, o *nextOpts) error {
+	if o.Limit < 0 {
+		return cli.UsageError(errors.New("-n can't be negative"))
+	}
+	f, err := o.filter(inv)
+	if err != nil {
+		return err
+	}
+	f.Words = strings.Join(inv.Args, " ")
+	list, err := inv.svc.Next(f)
+	if err != nil {
+		return err
+	}
+	total := len(list.Tickets)
+	if o.Limit > 0 {
+		list.Tickets = list.Tickets[:min(o.Limit, total)]
+	}
+	if o.JSON {
+		return inv.printJSON(list)
+	}
+	w := tabwriter.NewWriter(inv.Stdout, 0, 4, 2, ' ', 0)
+	for _, n := range list.Tickets {
+		fmt.Fprintf(w, "%s\t%s\t%s\n", n.Ticket.ID, n.Reason, oneLine(n.Ticket.Title))
+	}
+	if err := w.Flush(); err != nil {
+		return err
+	}
+	var rest []string
+	for _, c := range []struct {
+		n    int
+		what string
+	}{{total - len(list.Tickets), "more (raise -n)"}, {list.Held, "held"}, {list.Blocked, "blocked"}} {
+		if c.n > 0 {
+			rest = append(rest, fmt.Sprintf("%d %s", c.n, c.what))
+		}
+	}
+	if total == 0 {
+		fmt.Fprintln(inv.Stdout, "nothing to do next")
+	}
+	if len(rest) > 0 {
+		fmt.Fprintln(inv.Stdout, "+ "+strings.Join(rest, ", "))
+	}
+	return nil
+}
+
+func cmdHold(inv *invocation, _ *noOpts) error {
+	length := service.DefaultHold
+	if len(inv.Args) == 2 {
+		if err := length.UnmarshalText([]byte(inv.Args[1])); err != nil {
+			return cli.UsageError(err)
+		}
+	}
+	t, err := inv.svc.Hold(inv.Args[0], length)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(inv.Stdout, "%s is held until %s\n", t.ID, localTime(*t.HeldUntil))
+	return nil
+}
+
+func cmdUnhold(inv *invocation, _ *noOpts) error {
+	t, err := inv.svc.Unhold(inv.Args[0])
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(inv.Stdout, "%s is not held\n", t.ID)
+	return nil
+}
+
+func localTime(t time.Time) string { return t.Local().Format("2006-01-02 15:04") }
+
+func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 // ---- find ----
 
@@ -397,8 +506,15 @@ func cmdShow(inv *invocation, o *jsonFlag) error {
 		return inv.printJSON(t)
 	}
 	fmt.Fprintf(inv.Stdout, "%s  %s\n", t.ID, t.Title)
-	fmt.Fprintf(inv.Stdout, "type: %s   status: %s   priority: %s   area: %s\n", t.Type, t.Status, t.Priority, t.AreaOf())
-	fmt.Fprintf(inv.Stdout, "created: %s   updated: %s\n", t.Created.Local().Format("2006-01-02 15:04"), t.Updated.Local().Format("2006-01-02 15:04"))
+	source := string(t.Source)
+	if source == "" {
+		source = "unknown"
+	}
+	fmt.Fprintf(inv.Stdout, "type: %s   status: %s   harm: %s   source: %s   area: %s\n", t.Type, t.Status, t.Harm, source, t.AreaOf())
+	fmt.Fprintf(inv.Stdout, "created: %s   updated: %s\n", localTime(t.Created), localTime(t.Updated))
+	if t.Held(inv.svc.Now()) {
+		fmt.Fprintf(inv.Stdout, "held until: %s\n", localTime(*t.HeldUntil))
+	}
 	if len(t.DependsOn) > 0 {
 		fmt.Fprintf(inv.Stdout, "depends on: %s\n", strings.Join(t.DependsOn, ", "))
 	}
@@ -448,13 +564,14 @@ func cmdShow(inv *invocation, o *jsonFlag) error {
 // ---- edit / status ----
 
 type editOpts struct {
-	Title    string                 `flag:"title" help:"new title"`
-	Type     choice[model.Type]     `flag:"type" value:"type" help:"new type"`
-	Priority choice[model.Priority] `flag:"priority" value:"priority" help:"new priority"`
-	Area     string                 `flag:"area" help:"the project's area (general clears it)"`
-	Status   choice[model.Status]   `flag:"status" value:"status" help:"new status"`
-	Body     string                 `flag:"body" help:"replace description"`
-	BodyFile string                 `flag:"body-file" value:"path" help:"replace description from file, or - for stdin"`
+	Title    string               `flag:"title" help:"new title"`
+	Type     choice[model.Type]   `flag:"type" value:"type" help:"new type"`
+	Harm     choice[model.Harm]   `flag:"harm" value:"harm" help:"what happens if this is never done"`
+	Source   choice[model.Source] `flag:"source" value:"source" help:"who wanted it"`
+	Area     string               `flag:"area" help:"the project's area (general clears it)"`
+	Status   choice[model.Status] `flag:"status" value:"status" help:"new status"`
+	Body     string               `flag:"body" help:"replace description"`
+	BodyFile string               `flag:"body-file" value:"path" help:"replace description from file, or - for stdin"`
 }
 
 func cmdEdit(inv *invocation, o *editOpts) error {
@@ -465,8 +582,11 @@ func cmdEdit(inv *invocation, o *editOpts) error {
 	if inv.IsSet("type") {
 		p.Type = &o.Type.value
 	}
-	if inv.IsSet("priority") {
-		p.Priority = &o.Priority.value
+	if inv.IsSet("harm") {
+		p.Harm = &o.Harm.value
+	}
+	if inv.IsSet("source") {
+		p.Source = &o.Source.value
 	}
 	if inv.IsSet("status") {
 		p.Status = &o.Status.value

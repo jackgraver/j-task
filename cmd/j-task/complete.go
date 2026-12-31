@@ -71,6 +71,17 @@ func openTicket(inv *invocation, _ cli.Word) ([]string, error) {
 	return ticketIDs(inv, openByID)
 }
 
+func heldTicket(inv *invocation, _ cli.Word) ([]string, error) {
+	ts, err := inv.svc.ListTickets(openByID)
+	var ids []string
+	for _, t := range ts {
+		if t.Held(inv.svc.Now()) {
+			ids = append(ids, t.ID)
+		}
+	}
+	return ids, err
+}
+
 func ticketIDs(inv *invocation, f service.Filter) ([]string, error) {
 	ts, err := inv.svc.ListTickets(f)
 	var ids []string

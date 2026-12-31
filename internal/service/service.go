@@ -258,13 +258,14 @@ func (s *Service) Areas(project string) ([]AreaCount, error) {
 // ---- tickets ----
 
 type CreateInput struct {
-	Project  string
-	Request  string // the user's original words
-	Title    string // defaults to a trimmed first line of Request
-	Type     model.Type
-	Priority model.Priority
-	Area     string // empty or "general": no area
-	Body     string
+	Project string
+	Request string // the user's original words
+	Title   string // defaults to a trimmed first line of Request
+	Type    model.Type
+	Harm    model.Harm   // none if empty
+	Source  model.Source // agent if empty
+	Area    string       // empty or "general": no area
+	Body    string
 }
 
 func (s *Service) CreateTicket(in CreateInput) (*model.Ticket, error) {
@@ -284,14 +285,20 @@ func (s *Service) CreateTicket(in CreateInput) (*model.Ticket, error) {
 	if in.Type == "" {
 		in.Type = model.TypeFeature
 	}
-	if in.Priority == "" {
-		in.Priority = model.PriorityMedium
+	if in.Harm == "" {
+		in.Harm = model.HarmNone
+	}
+	if in.Source == "" {
+		in.Source = model.SourceAgent
 	}
 	if !in.Type.Valid() {
 		return nil, fmt.Errorf("invalid type %q (one of %v)", in.Type, model.Types)
 	}
-	if !in.Priority.Valid() {
-		return nil, fmt.Errorf("invalid priority %q (one of %v)", in.Priority, model.Priorities)
+	if !in.Harm.Valid() {
+		return nil, fmt.Errorf("invalid harm %q (one of %v)", in.Harm, model.Harms)
+	}
+	if !in.Source.Valid() {
+		return nil, fmt.Errorf("invalid source %q (one of %v)", in.Source, model.Sources)
 	}
 	var t *model.Ticket
 	err = s.Store.WithLock("new ticket in "+in.Project, func() error {
@@ -302,7 +309,7 @@ func (s *Service) CreateTicket(in CreateInput) (*model.Ticket, error) {
 		now := s.Now().UTC()
 		t = &model.Ticket{
 			ID: model.FormatID(in.Project, n), Project: in.Project,
-			Title: in.Title, Type: in.Type, Status: model.StatusTriage, Priority: in.Priority,
+			Title: in.Title, Type: in.Type, Status: model.StatusTriage, Harm: in.Harm, Source: in.Source,
 			Area: area, Created: now, Updated: now, Request: in.Request, Body: in.Body,
 		}
 		return s.Store.SaveTicket(t)
@@ -389,16 +396,29 @@ func (s *Service) annotate(t *model.Ticket, get func(string) (*model.Ticket, err
 
 // Patch holds optional ticket field changes; nil means unchanged.
 type Patch struct {
-	Title    *string
-	Type     *model.Type
-	Status   *model.Status
-	Priority *model.Priority
-	Area     *string // "" or "general" clears it
-	Body     *string
+	Title  *string
+	Type   *model.Type
+	Status *model.Status
+	Harm   *model.Harm
+	Source *model.Source
+	Area   *string // "" or "general" clears it
+	Body   *string
 }
 
 // Update applies fn to a ticket under the store lock and saves it.
 func (s *Service) Update(id, msg string, fn func(*model.Ticket) error) (*model.Ticket, error) {
+	return s.reclassify(id, msg, func(t *model.Ticket) error {
+		if err := fn(t); err != nil {
+			return err
+		}
+		t.Updated = s.Now().UTC()
+		return nil
+	})
+}
+
+// reclassify is Update for changes that aren't progress on the ticket. It
+// leaves Updated alone, so stalled work doesn't look fresh.
+func (s *Service) reclassify(id, msg string, fn func(*model.Ticket) error) (*model.Ticket, error) {
 	var t *model.Ticket
 	err := s.Store.WithLock(msg+" "+id, func() error {
 		var err error
@@ -408,7 +428,6 @@ func (s *Service) Update(id, msg string, fn func(*model.Ticket) error) (*model.T
 		if err := fn(t); err != nil {
 			return err
 		}
-		t.Updated = s.Now().UTC()
 		t.NormalizeSteps()
 		if err := s.Store.SaveTicket(t); err != nil {
 			return err
@@ -419,7 +438,11 @@ func (s *Service) Update(id, msg string, fn func(*model.Ticket) error) (*model.T
 }
 
 func (s *Service) Patch(id string, p Patch) (*model.Ticket, error) {
-	return s.Update(id, "update", func(t *model.Ticket) error {
+	update := s.Update
+	if p == (Patch{Harm: p.Harm, Source: p.Source}) {
+		update = s.reclassify
+	}
+	return update(id, "update", func(t *model.Ticket) error {
 		if p.Title != nil {
 			if strings.TrimSpace(*p.Title) == "" {
 				return fmt.Errorf("title cannot be empty")
@@ -436,13 +459,19 @@ func (s *Service) Patch(id string, p Patch) (*model.Ticket, error) {
 			if !p.Status.Valid() {
 				return fmt.Errorf("invalid status %q (one of %v)", *p.Status, model.Statuses)
 			}
-			t.Status = *p.Status
+			setStatus(t, *p.Status)
 		}
-		if p.Priority != nil {
-			if !p.Priority.Valid() {
-				return fmt.Errorf("invalid priority %q (one of %v)", *p.Priority, model.Priorities)
+		if p.Harm != nil {
+			if !p.Harm.Valid() {
+				return fmt.Errorf("invalid harm %q (one of %v)", *p.Harm, model.Harms)
 			}
-			t.Priority = *p.Priority
+			t.Harm = *p.Harm
+		}
+		if p.Source != nil {
+			if !p.Source.Valid() {
+				return fmt.Errorf("invalid source %q (one of %v)", *p.Source, model.Sources)
+			}
+			t.Source = *p.Source
 		}
 		if p.Area != nil {
 			a, err := s.checkArea(t.Project, *p.Area)
@@ -541,7 +570,7 @@ func (s *Service) SetSubtaskStatus(id string, n int, status model.SubtaskStatus,
 		}
 		st.Status = status
 		if status == model.SubtaskInProgress && (t.Status == model.StatusTriage || t.Status == model.StatusReady || t.Status == model.StatusSomeday) {
-			t.Status = model.StatusInProgress
+			setStatus(t, model.StatusInProgress)
 		}
 		return nil
 	})

@@ -25,3 +25,18 @@ func TestDecodeWithoutAreaIsGeneral(t *testing.T) {
 		t.Fatalf("want general, got %q", tk.AreaOf())
 	}
 }
+
+func TestDecodeReadsPriorityAsHarm(t *testing.T) {
+	for fields, want := range map[string]model.Harm{
+		"priority: urgent":             model.HarmCritical,
+		"priority: high":               model.HarmMajor,
+		"priority: medium":             model.HarmMinor,
+		"priority: low":                model.HarmNone,
+		"harm: none\npriority: urgent": model.HarmNone,
+	} {
+		tk, err := decode([]byte("---\nid: a-1\ntitle: t\n" + fields + "\n---\n"))
+		if err != nil || tk.Harm != want {
+			t.Errorf("%q: got %+v, %v; want %s", fields, tk, err, want)
+		}
+	}
+}
