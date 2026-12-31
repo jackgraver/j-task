@@ -85,6 +85,8 @@ func TestCompletion(t *testing.T) {
 		"dep add api-1 ":          "api-2",
 		"dep add web-1 api-1 ":    "api-2",
 		"dep rm api-1 ":           "web-1",
+		"dep add 1 ":              "api-1 api-2",
+		"edit 1 --area ":          "general pages",
 		"pr add ":                 open,
 		"pr add api-1 ":           "",
 		"pr add api-1 u --sub ":   "1 2 3",

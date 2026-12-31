@@ -771,7 +771,13 @@ func cmdPRAdd(inv *invocation, o *prAddOpts) error {
 	pr := model.PR{URL: inv.Args[1], Base: o.Base}
 	if o.Sub != "" {
 		var err error
-		if pr.Subtask, err = strconv.Atoi(strings.TrimPrefix(o.Sub, id+".")); err != nil {
+		sub := o.Sub
+		if strings.Contains(sub, ".") {
+			if sub, err = inv.fullID(sub); err != nil {
+				return err
+			}
+		}
+		if pr.Subtask, err = strconv.Atoi(strings.TrimPrefix(sub, id+".")); err != nil {
 			return cli.UsageError(fmt.Errorf("invalid --sub %q", o.Sub))
 		}
 	}
@@ -787,7 +793,7 @@ func cmdPRState(inv *invocation, _ *noOpts) error {
 	if _, err := inv.svc.SetPRState(inv.Args[0], inv.Args[1], state); err != nil {
 		return err
 	}
-	fmt.Fprintf(inv.Stdout, "PR is now %s\n", state)
+	fmt.Fprintf(inv.Stdout, "PR of %s is now %s\n", inv.Args[0], state)
 	return nil
 }
 

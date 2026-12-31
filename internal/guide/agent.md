@@ -12,6 +12,9 @@ matches this version. Prefer asking the tool over trusting remembered details:
 
 - Ids: tickets are `api-12`, subtasks `api-12.2`. Run `j-task` inside a repo
   and the project is inferred (git worktrees included); otherwise pass `-p <project>`.
+  There, a bare number is that project's ticket: `j-task show 12`, `j-task sub start 12.2`.
+  Check the full id in the output. `rm` and `sub rm` need the full id, and so
+  does everything run outside a registered repo.
 - See work: `j-task ls` (open tickets in all projects, minus parked `someday` ones; `--here`, `-p`,
   `--status`, `--type`, `--all`), `j-task show <id>` (add `--json` to parse).
   `ls` filters, sorts, groups and limits by itself, so don't pipe it through
