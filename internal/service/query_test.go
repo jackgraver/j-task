@@ -25,20 +25,20 @@ func querySvc(t *testing.T) *Service {
 	}
 	now := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
 	for _, tk := range []struct {
-		daysAgo  int
-		project  string
-		typ      model.Type
-		priority model.Priority
-		status   model.Status
-		prs      []string
+		daysAgo int
+		project string
+		typ     model.Type
+		harm    model.Harm
+		status  model.Status
+		prs     []string
 	}{
-		{40, "api", model.TypeBug, model.PriorityLow, model.StatusTriage, nil},
-		{20, "api", model.TypeFeature, model.PriorityHigh, model.StatusReview, []string{"merged", "open"}},
-		{10, "web", model.TypeBug, model.PriorityMedium, model.StatusReview, []string{"closed", "Merged"}},
-		{1, "api", model.TypeChore, model.PriorityUrgent, model.StatusDone, []string{"closed"}},
+		{40, "api", model.TypeBug, model.HarmNone, model.StatusTriage, nil},
+		{20, "api", model.TypeFeature, model.HarmMajor, model.StatusReview, []string{"merged", "open"}},
+		{10, "web", model.TypeBug, model.HarmMinor, model.StatusReview, []string{"closed", "Merged"}},
+		{1, "api", model.TypeChore, model.HarmCritical, model.StatusDone, []string{"closed"}},
 	} {
 		s.Now = func() time.Time { return now.AddDate(0, 0, -tk.daysAgo) }
-		created, err := s.CreateTicket(CreateInput{Project: tk.project, Title: "x", Type: tk.typ, Priority: tk.priority})
+		created, err := s.CreateTicket(CreateInput{Project: tk.project, Title: "x", Type: tk.typ, Harm: tk.harm})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -63,10 +63,10 @@ func TestListFiltersAndSorts(t *testing.T) {
 		want []string
 	}{
 		"default":            {Filter{}, []string{"api-2", "web-1", "api-1"}},
-		"status list":        {Filter{Status: parseMatch[model.Status](t, "triage,done")}, []string{"api-3", "api-1"}},
+		"status list":        {Filter{Status: parseMatch[model.Status](t, "triage,done")}, []string{"api-1", "api-3"}},
 		"exclusion is open":  {Filter{Status: parseMatch[model.Status](t, "!triage")}, []string{"api-2", "web-1"}},
-		"exclusion with all": {Filter{Status: parseMatch[model.Status](t, "!triage"), AllStates: true}, []string{"api-3", "api-2", "web-1"}},
-		"filters combine":    {Filter{Type: Only(model.TypeBug), Priority: parseMatch[model.Priority](t, "!low")}, []string{"web-1"}},
+		"exclusion with all": {Filter{Status: parseMatch[model.Status](t, "!triage"), AllStates: true}, []string{"api-2", "web-1", "api-3"}},
+		"filters combine":    {Filter{Type: Only(model.TypeBug), Harm: parseMatch[model.Harm](t, "!none")}, []string{"web-1"}},
 		"project exclusion":  {Filter{Project: parseMatch[string](t, "!web")}, []string{"api-2", "api-1"}},
 		"pr none":            {Filter{PR: Only(model.PRNone)}, []string{"api-1"}},
 		"pr open":            {Filter{PR: Only(model.PROpen)}, []string{"api-2"}},
@@ -84,6 +84,51 @@ func TestListFiltersAndSorts(t *testing.T) {
 		if err != nil || !slices.Equal(ids(got), tc.want) {
 			t.Errorf("%s: got %v, %v; want %v", name, ids(got), err, tc.want)
 		}
+	}
+}
+
+func TestSomedayIsHiddenUnlessAskedFor(t *testing.T) {
+	s := querySvc(t)
+	someday := model.StatusSomeday
+	if _, err := s.Patch("api-2", Patch{Status: &someday}); err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		f    Filter
+		want []string
+	}{
+		"default":         {Filter{}, []string{"web-1", "api-1"}},
+		"exclusion":       {Filter{Status: parseMatch[model.Status](t, "!triage")}, []string{"web-1"}},
+		"named":           {Filter{Status: Only(someday)}, []string{"api-2"}},
+		"included":        {Filter{Someday: true}, []string{"web-1", "api-1", "api-2"}},
+		"all":             {Filter{AllStates: true}, []string{"web-1", "api-1", "api-2", "api-3"}},
+		"all but someday": {Filter{Status: parseMatch[model.Status](t, "!someday"), AllStates: true}, []string{"web-1", "api-1", "api-3"}},
+	} {
+		got, err := s.ListTickets(tc.f)
+		if err != nil || !slices.Equal(ids(got), tc.want) {
+			t.Errorf("%s: got %v, %v; want %v", name, ids(got), err, tc.want)
+		}
+	}
+	if _, err := s.AddDependency("web-1", "api-2"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.ListTickets(Filter{Blocked: true}); err != nil || !slices.Equal(ids(got), []string{"web-1"}) {
+		t.Errorf("a someday ticket doesn't block: got %v, %v", ids(got), err)
+	}
+}
+
+func TestStartingASubtaskRevivesASomedayTicket(t *testing.T) {
+	s := querySvc(t)
+	if _, _, err := s.AddSubtask("api-1", "step", 0); err != nil {
+		t.Fatal(err)
+	}
+	someday := model.StatusSomeday
+	if _, err := s.Patch("api-1", Patch{Status: &someday}); err != nil {
+		t.Fatal(err)
+	}
+	tk, err := s.SetSubtaskStatus("api-1", 1, model.SubtaskInProgress, false)
+	if err != nil || tk.Status != model.StatusInProgress {
+		t.Errorf("got %+v, %v", tk, err)
 	}
 }
 
@@ -105,11 +150,11 @@ func TestGroupTickets(t *testing.T) {
 		t.Fatal(err)
 	}
 	for by, want := range map[GroupKey][]string{
-		GroupStatus:   {"review", "triage", "done"},
-		GroupPriority: {"urgent", "high", "medium", "low"},
-		GroupType:     {"feature", "bug", "chore"},
-		GroupArea:     {"api/general", "web/general"},
-		GroupProject:  {"api", "web"},
+		GroupStatus:  {"review", "triage", "done"},
+		GroupHarm:    {"critical", "major", "minor", "none"},
+		GroupType:    {"feature", "bug", "chore"},
+		GroupArea:    {"api/general", "web/general"},
+		GroupProject: {"api", "web"},
 	} {
 		var names []string
 		for _, g := range GroupTickets(ts, by) {

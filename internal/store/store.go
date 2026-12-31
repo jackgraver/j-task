@@ -296,9 +296,30 @@ func decode(b []byte) (*model.Ticket, error) {
 	if t.Type == "other" { // legacy type, renamed to improvement
 		t.Type = model.TypeImprovement
 	}
+	if t.Harm == "" {
+		var legacy struct{ Priority string }
+		if err := yaml.Unmarshal([]byte(fm), &legacy); err != nil {
+			return nil, err
+		}
+		t.Harm = harmOfPriority(legacy.Priority)
+	}
 	t.Body = strings.TrimSpace(body)
 	t.NormalizeSteps() // files from before steps existed: one step per subtask
 	return &t, nil
+}
+
+// harmOfPriority reads tickets from before harm replaced priority.
+func harmOfPriority(priority string) model.Harm {
+	switch priority {
+	case "urgent":
+		return model.HarmCritical
+	case "high":
+		return model.HarmMajor
+	case "medium":
+		return model.HarmMinor
+	default:
+		return model.HarmNone
+	}
 }
 
 func writeAtomic(path string, b []byte) error {

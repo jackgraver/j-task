@@ -18,39 +18,47 @@ const (
 	StatusReady      Status = "ready"       // described and broken into subtasks
 	StatusInProgress Status = "in-progress" // being worked on
 	StatusReview     Status = "review"      // PR(s) open
+	StatusSomeday    Status = "someday"     // open, but parked: ls hides it unless asked
 	StatusDone       Status = "done"
 	StatusCancelled  Status = "cancelled"
 )
 
-var Statuses = []Status{StatusTriage, StatusReady, StatusInProgress, StatusReview, StatusDone, StatusCancelled}
+var Statuses = []Status{StatusTriage, StatusReady, StatusInProgress, StatusReview, StatusSomeday, StatusDone, StatusCancelled}
 
 func (s Status) Valid() bool { return contains(Statuses, s) }
+
+// Active reports whether the ticket is open and not parked.
+func (s Status) Active() bool { return s.Open() && s != StatusSomeday }
 
 // Open reports whether work on the ticket is still outstanding.
 func (s Status) Open() bool { return s != StatusDone && s != StatusCancelled }
 
-type Priority string
+// Harm is what happens if the ticket is never done.
+type Harm string
 
 const (
-	PriorityUrgent Priority = "urgent"
-	PriorityHigh   Priority = "high"
-	PriorityMedium Priority = "medium"
-	PriorityLow    Priority = "low"
+	HarmCritical Harm = "critical" // production is broken or losing data now
+	HarmMajor    Harm = "major"    // data loss, a security hole, or blocked work with no workaround
+	HarmMinor    Harm = "minor"    // something is wrong and shows in normal use
+	HarmNone     Harm = "none"     // nothing gets worse
 )
 
-var Priorities = []Priority{PriorityUrgent, PriorityHigh, PriorityMedium, PriorityLow}
+var Harms = []Harm{HarmCritical, HarmMajor, HarmMinor, HarmNone}
 
-func (p Priority) Valid() bool { return contains(Priorities, p) }
+func (h Harm) Valid() bool { return contains(Harms, h) }
 
-// Rank sorts urgent first.
-func (p Priority) Rank() int {
-	for i, v := range Priorities {
-		if v == p {
-			return i
-		}
-	}
-	return len(Priorities)
-}
+// Source is who wanted the ticket, not who typed it in. It is empty on
+// tickets from before it was recorded.
+type Source string
+
+const (
+	SourceUser  Source = "user"  // the user asked for it
+	SourceAgent Source = "agent" // an agent came across it
+)
+
+var Sources = []Source{SourceUser, SourceAgent}
+
+func (s Source) Valid() bool { return contains(Sources, s) }
 
 type Type string
 
@@ -139,12 +147,15 @@ func (t *Ticket) PRState() PRState {
 }
 
 type Ticket struct {
-	ID       string   `yaml:"id" json:"id"` // <project>-<number>
-	Project  string   `yaml:"-" json:"project"`
-	Title    string   `yaml:"title" json:"title"`
-	Type     Type     `yaml:"type" json:"type"`
-	Status   Status   `yaml:"status" json:"status"`
-	Priority Priority `yaml:"priority" json:"priority"`
+	ID      string `yaml:"id" json:"id"` // <project>-<number>
+	Project string `yaml:"-" json:"project"`
+	Title   string `yaml:"title" json:"title"`
+	Type    Type   `yaml:"type" json:"type"`
+	Status  Status `yaml:"status" json:"status"`
+	Harm    Harm   `yaml:"harm" json:"harm"`
+	Source  Source `yaml:"source,omitempty" json:"source,omitempty"`
+	// HeldUntil keeps the ticket out of `next` until then.
+	HeldUntil *time.Time `yaml:"held_until,omitempty" json:"held_until,omitempty"`
 	// Area is the project's feature or module; empty means AreaGeneral.
 	Area    string    `yaml:"area,omitempty" json:"area"`
 	Created time.Time `yaml:"created" json:"created"`
@@ -160,7 +171,11 @@ type Ticket struct {
 	Body      string    `yaml:"-" json:"body"`
 	// BlockedBy is derived, never stored: the DependsOn tickets still open.
 	BlockedBy []string `yaml:"-" json:"blocked_by,omitempty"`
+	// Unblocks is derived when listing: how many active tickets wait for this one.
+	Unblocks int `yaml:"-" json:"unblocks,omitempty"`
 }
+
+func (t *Ticket) Held(now time.Time) bool { return t.HeldUntil != nil && now.Before(*t.HeldUntil) }
 
 // SubtaskProgress returns (done, total).
 func (t *Ticket) SubtaskProgress() (int, int) {

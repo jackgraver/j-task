@@ -61,7 +61,7 @@ func oneOf[T ~string](values []T) lookup {
 	return func(*invocation, cli.Word) ([]string, error) { return service.Strings(values), nil }
 }
 
-var openByID = service.Filter{Sort: service.SortID}
+var openByID = service.Filter{Someday: true, Sort: service.SortID}
 
 func anyTicket(inv *invocation, _ cli.Word) ([]string, error) {
 	return ticketIDs(inv, service.Filter{AllStates: true, Sort: service.SortID})
@@ -69,6 +69,17 @@ func anyTicket(inv *invocation, _ cli.Word) ([]string, error) {
 
 func openTicket(inv *invocation, _ cli.Word) ([]string, error) {
 	return ticketIDs(inv, openByID)
+}
+
+func heldTicket(inv *invocation, _ cli.Word) ([]string, error) {
+	ts, err := inv.svc.ListTickets(openByID)
+	var ids []string
+	for _, t := range ts {
+		if t.Held(inv.svc.Now()) {
+			ids = append(ids, t.ID)
+		}
+	}
+	return ids, err
 }
 
 func ticketIDs(inv *invocation, f service.Filter) ([]string, error) {

@@ -13,8 +13,8 @@ import (
 // The commands and flags the guide's workflows rely on. The command reference
 // lists every one anyway; this catches a workflow nobody wrote down.
 var guideMustMention = []string{
-	"project", "new", "find", "ls", "show", "edit", "status", "rm", "sub", "dep", "pr", "guide", "version", "ready", "step",
-	"--json", "--here", "--all", "--status", "--type", "--priority", "--title", "--body-file", "--sub", "--base", "--short", "--step", "--force", "--ready", "--area", "-p", "--sort", "--group", "--since", "--stale", "--blocked", "--pr", "area add", "general",
+	"project", "new", "next", "hold", "unhold", "find", "ls", "show", "edit", "status", "rm", "sub", "dep", "pr", "guide", "version", "ready", "step",
+	"--json", "--here", "--all", "--status", "--type", "--harm", "--source", "--title", "--body-file", "--sub", "--base", "--short", "--step", "--force", "--ready", "--area", "-p", "--sort", "--group", "--since", "--stale", "--blocked", "--pr", "area add", "general",
 }
 
 func TestGuideIsValid(t *testing.T) {
@@ -37,6 +37,11 @@ func TestGuideCoversTypesAndStatuses(t *testing.T) {
 	for _, ty := range model.Types {
 		if !strings.Contains(g, "`"+string(ty)+"`") {
 			t.Errorf("guide doesn't describe type %q", ty)
+		}
+	}
+	for _, h := range model.Harms {
+		if !strings.Contains(g, "`"+string(h)+"`") {
+			t.Errorf("guide doesn't describe harm %q", h)
 		}
 	}
 	for _, s := range model.Statuses {

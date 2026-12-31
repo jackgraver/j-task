@@ -1,7 +1,7 @@
 # j-task guide for AI agents
 
 j-task tracks tickets across all of the user's projects in one place
-(`~/.j-task`). A ticket has a type, status, priority, a description, subtasks
+(`~/.j-task`). A ticket has a type, status, harm, a description, subtasks
 and linked PRs. This guide is compiled into the binary you are running, so it
 matches this version. Prefer asking the tool over trusting remembered details:
 `j-task <command> -h`, `j-task ls`, `j-task show <id>`.
@@ -12,13 +12,15 @@ matches this version. Prefer asking the tool over trusting remembered details:
 
 - Ids: tickets are `api-12`, subtasks `api-12.2`. Run `j-task` inside a repo
   and the project is inferred (git worktrees included); otherwise pass `-p <project>`.
-- See work: `j-task ls` (open tickets in all projects; `--here`, `-p`,
+- See work: `j-task ls` (open tickets in all projects, minus parked `someday` ones; `--here`, `-p`,
   `--status`, `--type`, `--all`), `j-task show <id>` (add `--json` to parse).
   `ls` filters, sorts, groups and limits by itself, so don't pipe it through
   `grep`, `sort` or `head`. See "Listing tickets".
+- Asked what to do next: `j-task next` (`-p`, `--here`, `-n`) lists what can
+  start now, first things first, and why. See "What to do next".
 - Told about a ticket by description ("the j-task item for fixing x") instead of
   an id: `j-task find <words>` (all words must match title, request or
-  description; open tickets only, `--all` for closed). One compact line per
+  description; open tickets, `someday` included, `--all` for closed). One compact line per
   match. Take a single clear match and `show` it; if several are plausible,
   list them and ask which. Never guess, and never `ls` everything for this.
 - Told "take api-12" (a `triage` ticket): research, then write it up. See
@@ -32,8 +34,9 @@ matches this version. Prefer asking the tool over trusting remembered details:
 - Areas: a ticket belongs to one area (feature/module) of its project, or
   `general`. `j-task project area ls` lists them; set `--area` on `new`/`edit`.
   See "Areas".
-- Found a bug or follow-up while working: file it with `j-task new`, don't
-  silently fix unrelated things.
+- Found a bug or follow-up while working: file it with `j-task new --harm <h>
+  --source agent`, don't silently fix unrelated things. When the user asked for
+  the ticket, it is `--source user`. See "Creating tickets".
 - Delete only when the user asks: `j-task rm <id>` (permanent) or `j-task sub rm <id.n>`.
   To drop work that is no longer wanted, prefer `j-task status <id> cancelled`.
 - Never edit files under `~/.j-task` by hand; use the CLI.
@@ -52,9 +55,22 @@ matches this version. Prefer asking the tool over trusting remembered details:
   any workaround used.
 - Statuses: `triage` (raw request) -> `ready` (described, has subtasks) ->
   `in-progress` -> `review` (PR open) -> `done`, or `cancelled`.
-- Priority: `urgent`, `high`, `medium`, `low`.
+- `someday` parks a ticket the user will probably never get to, so it stays
+  out of `ls`. It is still open: it blocks tickets that depend on it. Park a
+  ticket only when the user asks; a small or unimportant one is just `low`.
+  Don't suggest parked tickets as next work. To bring one back, set it to
+  `triage`, or `ready` if it is already written up.
+- Harm: what happens if this is never done? Judge the effect, not how much you
+  would like it fixed, and say in the description what goes wrong.
+  `critical` production is broken or losing data now; `major` data loss, a
+  security hole, or blocked work with no workaround; `minor` something is wrong
+  and shows in normal use; `none` nothing gets worse, which is most features,
+  refactors and clean-ups. When unsure between two, take the lower one.
+- Source: who wanted it, not who typed it. `user` when they asked for it,
+  `agent` when you came across it while doing something else. Tickets from
+  before this was recorded have none.
 - Subtask statuses: `todo`, `in-progress`, `done`. Starting a subtask moves a
-  `triage`/`ready` ticket to `in-progress`.
+  `triage`/`ready`/`someday` ticket to `in-progress`.
 - Subtasks have a `step` (completion order). A step opens once every subtask
   in earlier steps is `done`; subtasks sharing a step can run in parallel.
 - A ticket's `depends_on` lists tickets (any project) that must be `done` or
@@ -73,7 +89,7 @@ For a `triage` ticket you were asked to pick up:
 2. Research the codebase (and elsewhere if needed). Don't implement.
 3. Write it up so a fresh agent with no other context can act on it:
 
-       j-task edit api-12 --title "Clear title" --type bug --priority high --area auth --body-file - <<'EOF'
+       j-task edit api-12 --title "Clear title" --type bug --harm major --area auth --body-file - <<'EOF'
        What and why. Relevant files. Approach. Open questions.
        EOF
        j-task sub add api-12 "First independently-doable step"
@@ -111,11 +127,33 @@ For a `triage` ticket you were asked to pick up:
 
 ## Creating tickets
 
-    j-task new "rough description of the thing" -p api --type bug --priority high
+    j-task new "rough description of the thing" -p api --type bug --harm minor --source agent
 
 The ticket starts as `triage`. The title defaults to the first line of the
-request. Use `--title` for a better one. Add `--area <a>` when the area is
-obvious; otherwise it is `general` until the write-up sets it.
+request; use `--title` for a better one. Always give `--harm` and `--source`
+(see "Model"): together they decide where the ticket lands in `next`. Left out,
+harm is `none` and source is `agent` (`user` when typed in a terminal). Add
+`--area <a>` when the area is obvious; otherwise it is `general` until the
+write-up sets it.
+
+## What to do next
+
+    j-task next -p api                      # the top 5 (-n), with the reason for each
+    j-task hold api-12                      # not now: out of next for 2 weeks
+    j-task hold api-12 5d                   # ...or this long (h, d or w)
+    j-task unhold api-12
+
+- The order is computed; nobody sets it. First match wins: `critical` harm;
+  `major` harm; `review` or `in-progress` and updated in the last 7 days; the
+  user asked for it; `minor` harm; the rest. Ties go to tickets that unblock
+  the most others, then the furthest along, then the last updated.
+- Blocked, held and `someday` tickets are left out; the last line counts the
+  first two. `--json` gives `tickets` (each a `reason` and a `ticket`), `held`
+  and `blocked`.
+- Never change harm or source to move a ticket. Hold a ticket only when the user
+  asks, and don't suggest held ones. A hold ends by itself, or when the ticket
+  is started, parked or closed. To wait for another ticket, use `j-task dep add`.
+- Changing only harm, source or a hold doesn't count as an update.
 
 ## Projects
 
@@ -127,26 +165,30 @@ obvious; otherwise it is `general` until the write-up sets it.
 
     j-task ls --status review,in-progress --type bug    # any of these statuses, and a bug
     j-task ls --status '!triage'                        # everything open but triage
-    j-task ls gym picker --priority urgent,high         # words, as in find
+    j-task ls gym picker --harm critical,major          # words, as in find
     j-task ls --sort updated -n 10                      # the 10 last touched
     j-task ls --group status -n 5                       # a section per status, 5 in each
+    j-task ls --status someday                          # parked tickets
     j-task ls --pr merged                               # PRs all landed: probably done
     j-task ls --stale 30d                               # untouched for 30 days
 
-- `-p`, `--status`, `--type`, `--priority`, `--area` and `--pr` take a
+- `-p`, `--status`, `--type`, `--harm`, `--source`, `--area` and `--pr` take a
   comma-separated list; `!` excludes a value (quote it, the shell reads `!`).
   Different filters must all match. An unknown value is an error, so
   "no tickets" really means none.
-- Closed tickets are hidden unless `--all` is given or `--status` names them.
+- `someday`, `done` and `cancelled` tickets are hidden unless `--all` is given
+  or `--status` names them. Excluding another status (`'!triage'`) doesn't
+  bring them back.
 - `--pr` sums up the linked PRs: `none`; `open`, at least one is; `merged`,
   none open and at least one merged; `closed`, all closed unmerged. It uses the
   states recorded with `j-task pr state`, not GitHub's.
 - `--since 7d` keeps tickets updated within that long, `--stale 7d` the ones
   that weren't (`h`, `d` or `w`). The UPDATED column is the time since.
 - `--ready` hides blocked tickets and `--blocked` shows only those.
-- `--sort` is `priority` (default, urgent first), `updated` or `created`
+- `--sort` is `next` (default: the order of `j-task next`, then blocked and
+  held tickets, parked ones and closed ones), `updated` or `created`
   (newest first), `status` (closest to finished first) or `id`; `-r` reverses.
-- `--group` is `status`, `priority`, `type`, `area` or `project`, for text
+- `--group` is `status`, `harm`, `type`, `area` or `project`, for text
   output only. Each heading has the full count, and `-n` applies per section.
 
 ## Areas

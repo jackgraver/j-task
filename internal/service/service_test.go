@@ -93,8 +93,8 @@ func TestPRStacking(t *testing.T) {
 
 func TestListFilterAndSort(t *testing.T) {
 	s := newSvc(t)
-	s.CreateTicket(CreateInput{Project: "api", Title: "low", Priority: model.PriorityLow})
-	s.CreateTicket(CreateInput{Project: "api", Title: "urgent", Priority: model.PriorityUrgent})
+	s.CreateTicket(CreateInput{Project: "api", Title: "low", Harm: model.HarmNone})
+	s.CreateTicket(CreateInput{Project: "api", Title: "urgent", Harm: model.HarmCritical})
 	s.CreateTicket(CreateInput{Project: "api", Title: "done"})
 	done := model.StatusDone
 	s.Patch("api-3", Patch{Status: &done})

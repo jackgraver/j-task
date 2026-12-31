@@ -56,7 +56,7 @@ func TestCompletion(t *testing.T) {
 	newTickets(t)
 	const (
 		open     = "api-1 api-2 web-1"
-		statuses = "triage ready in-progress review done cancelled"
+		statuses = "triage ready in-progress review someday done cancelled"
 		types    = "feature bug improvement chore refactor research docs test agent-issue"
 		prs      = "https://x.test/pull/1 https://x.test/pull/2"
 	)
@@ -101,7 +101,10 @@ func TestCompletion(t *testing.T) {
 		"new --area ":             "general pages",
 		"new -p api --area ":      "general diet gym",
 		"new x --type ":           types,
-		"new x --priority ":       "urgent high medium low",
+		"new x --harm ":           "critical major minor none",
+		"new x --source ":         "user agent",
+		"hold ":                   open,
+		"unhold ":                 "",
 		"edit api-1 --area ":      "general diet gym",
 		"edit api-1 --type=b":     "--type=bug",
 		"edit api-1 --status ":    statuses,
@@ -111,10 +114,10 @@ func TestCompletion(t *testing.T) {
 		"ls -p !web --area ":      "general diet gym",
 		"ls --status ready,!tr":   "ready,!triage",
 		"ls --type bug,":          "bug,feature bug,improvement bug,chore bug,refactor bug,research bug,docs bug,test bug,agent-issue",
-		"ls --priority u":         "urgent",
+		"ls --harm c":             "critical",
 		"ls --pr ":                "none open merged closed",
-		"ls --sort ":              "priority updated created status id",
-		"ls --group ":             "status priority type area project",
+		"ls --sort ":              "next updated created status id",
+		"ls --group ":             "status harm type area project",
 		"completion ":             "bash install",
 	} {
 		if got := suggest(t, line); !slices.Equal(got, strings.Fields(want)) {

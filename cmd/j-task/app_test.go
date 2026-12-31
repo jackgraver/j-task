@@ -77,7 +77,7 @@ func TestHelpAndUsageErrorsDoNotTouchTheData(t *testing.T) {
 		{"project ls bogus extra", 2, `unexpected argument "bogus"`},
 		{"ls --status reviw", 2, "one of triage, ready, in-progress"},
 		{"ls --type bug,", 2, "comma-separated list"},
-		{"ls --sort size", 2, "one of priority, updated"},
+		{"ls --sort size", 2, "one of next, updated"},
 		{"ls --since 7x", 2, "want an age like"},
 		{"ls --stale 0d", 2, "want an age like"},
 		{"new", 2, "usage: j-task new <request>..."},
@@ -111,10 +111,10 @@ func TestTextThatLooksLikeFlags(t *testing.T) {
 
 func TestEditChangesOnlyTheFlagsGiven(t *testing.T) {
 	newHome(t)
-	runOK(t, "new", "old title", "-p", "api", "--type", "bug", "--priority", "high", "--body", "old body")
+	runOK(t, "new", "old title", "-p", "api", "--type", "bug", "--harm", "major", "--body", "old body")
 	runOK(t, "edit", "api-1", "--title", "new title")
 	got := show(t, "api-1")
-	if got.Title != "new title" || got.Type != "bug" || got.Priority != "high" || got.Body != "old body" {
+	if got.Title != "new title" || got.Type != "bug" || got.Harm != "major" || got.Body != "old body" {
 		t.Errorf("got %+v", got)
 	}
 	runOK(t, "edit", "api-1", "--body-file", "-")
@@ -150,7 +150,7 @@ func TestAliases(t *testing.T) {
 
 func TestLsOutput(t *testing.T) {
 	newHome(t)
-	runOK(t, "new", "fix the picker", "-p", "api", "--type", "bug", "--priority", "high")
+	runOK(t, "new", "fix the picker", "-p", "api", "--type", "bug", "--harm", "major")
 	runOK(t, "new", "add a page", "-p", "api", "--type", "feature")
 	runOK(t, "new", "add another page", "-p", "api", "--type", "feature")
 
@@ -185,5 +185,42 @@ func TestLsOutput(t *testing.T) {
 		if code != 1 || !strings.Contains(stderr, "known: ") {
 			t.Errorf("ls %s: exit %d, %q", args, code, stderr)
 		}
+	}
+}
+
+func TestNextOutput(t *testing.T) {
+	newHome(t)
+	if out := runOK(t, "next"); out != "nothing to do next\n" {
+		t.Errorf("empty: %q", out)
+	}
+	runOK(t, "new", "dark mode", "-p", "api", "--source", "user")
+	runOK(t, "new", "save loses data", "-p", "api", "--harm", "major")
+	runOK(t, "new", "typo", "-p", "api")
+	runOK(t, "new", "later", "-p", "api")
+	runOK(t, "hold", "api-4", "5d")
+	want := "api-2  major harm, triage        save loses data\n" +
+		"api-1  you asked for it, triage  dark mode\n" +
+		"+ 1 more (raise -n), 1 held\n"
+	if out := runOK(t, "next", "-n", "2"); out != want {
+		t.Errorf("got:\n%s\nwant:\n%s", out, want)
+	}
+	if out := runOK(t, "ls", "later"); !strings.Contains(out, "triage (held 5d)") {
+		t.Errorf("ls doesn't mark the hold:\n%s", out)
+	}
+	var list struct {
+		Tickets []struct {
+			Reason string
+			Ticket model.Ticket
+		}
+		Held int
+	}
+	if err := json.Unmarshal([]byte(runOK(t, "next", "--json", "-n", "1")), &list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Tickets) != 1 || list.Tickets[0].Ticket.ID != "api-2" || list.Tickets[0].Reason == "" || list.Held != 1 {
+		t.Errorf("--json: %+v", list)
+	}
+	if _, stderr, code := run(t, "hold", "api-1", "soon"); code != 2 || !strings.Contains(stderr, "want an age like") {
+		t.Errorf("bad age: exit %d, %q", code, stderr)
 	}
 }
