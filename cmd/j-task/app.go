@@ -94,6 +94,7 @@ func commands() []*command {
 				`j-task ls --here --status ready,in-progress`,
 				`j-task ls login -p api --type bug --all   # open and closed bugs mentioning login`,
 				`j-task ls --status '!triage' --group project -n 5`,
+				`j-task ls --status someday   # parked tickets, hidden otherwise`,
 			)}, lsOpts{}, cmdLs),
 		ticketCommand(command{Name: "find", Group: groupTickets, Args: "<words>...", MinArgs: 1, MaxArgs: cli.Unlimited,
 			Summary: "find a ticket by description (compact output)"}, findOpts{Limit: 5}, cmdFind),

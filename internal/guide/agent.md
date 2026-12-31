@@ -12,13 +12,13 @@ matches this version. Prefer asking the tool over trusting remembered details:
 
 - Ids: tickets are `api-12`, subtasks `api-12.2`. Run `j-task` inside a repo
   and the project is inferred (git worktrees included); otherwise pass `-p <project>`.
-- See work: `j-task ls` (open tickets in all projects; `--here`, `-p`,
+- See work: `j-task ls` (open tickets in all projects, minus parked `someday` ones; `--here`, `-p`,
   `--status`, `--type`, `--all`), `j-task show <id>` (add `--json` to parse).
   `ls` filters, sorts, groups and limits by itself, so don't pipe it through
   `grep`, `sort` or `head`. See "Listing tickets".
 - Told about a ticket by description ("the j-task item for fixing x") instead of
   an id: `j-task find <words>` (all words must match title, request or
-  description; open tickets only, `--all` for closed). One compact line per
+  description; open tickets, `someday` included, `--all` for closed). One compact line per
   match. Take a single clear match and `show` it; if several are plausible,
   list them and ask which. Never guess, and never `ls` everything for this.
 - Told "take api-12" (a `triage` ticket): research, then write it up. See
@@ -52,9 +52,14 @@ matches this version. Prefer asking the tool over trusting remembered details:
   any workaround used.
 - Statuses: `triage` (raw request) -> `ready` (described, has subtasks) ->
   `in-progress` -> `review` (PR open) -> `done`, or `cancelled`.
+- `someday` parks a ticket the user will probably never get to, so it stays
+  out of `ls`. It is still open: it blocks tickets that depend on it. Park a
+  ticket only when the user asks; a small or unimportant one is just `low`.
+  Don't suggest parked tickets as next work. To bring one back, set it to
+  `triage`, or `ready` if it is already written up.
 - Priority: `urgent`, `high`, `medium`, `low`.
 - Subtask statuses: `todo`, `in-progress`, `done`. Starting a subtask moves a
-  `triage`/`ready` ticket to `in-progress`.
+  `triage`/`ready`/`someday` ticket to `in-progress`.
 - Subtasks have a `step` (completion order). A step opens once every subtask
   in earlier steps is `done`; subtasks sharing a step can run in parallel.
 - A ticket's `depends_on` lists tickets (any project) that must be `done` or
@@ -130,6 +135,7 @@ obvious; otherwise it is `general` until the write-up sets it.
     j-task ls gym picker --priority urgent,high         # words, as in find
     j-task ls --sort updated -n 10                      # the 10 last touched
     j-task ls --group status -n 5                       # a section per status, 5 in each
+    j-task ls --status someday                          # parked tickets
     j-task ls --pr merged                               # PRs all landed: probably done
     j-task ls --stale 30d                               # untouched for 30 days
 
@@ -137,7 +143,9 @@ obvious; otherwise it is `general` until the write-up sets it.
   comma-separated list; `!` excludes a value (quote it, the shell reads `!`).
   Different filters must all match. An unknown value is an error, so
   "no tickets" really means none.
-- Closed tickets are hidden unless `--all` is given or `--status` names them.
+- `someday`, `done` and `cancelled` tickets are hidden unless `--all` is given
+  or `--status` names them. Excluding another status (`'!triage'`) doesn't
+  bring them back.
 - `--pr` sums up the linked PRs: `none`; `open`, at least one is; `merged`,
   none open and at least one merged; `closed`, all closed unmerged. It uses the
   states recorded with `j-task pr state`, not GitHub's.

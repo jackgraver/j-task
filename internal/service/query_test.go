@@ -87,6 +87,51 @@ func TestListFiltersAndSorts(t *testing.T) {
 	}
 }
 
+func TestSomedayIsHiddenUnlessAskedFor(t *testing.T) {
+	s := querySvc(t)
+	someday := model.StatusSomeday
+	if _, err := s.Patch("api-2", Patch{Status: &someday}); err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		f    Filter
+		want []string
+	}{
+		"default":         {Filter{}, []string{"web-1", "api-1"}},
+		"exclusion":       {Filter{Status: parseMatch[model.Status](t, "!triage")}, []string{"web-1"}},
+		"named":           {Filter{Status: Only(someday)}, []string{"api-2"}},
+		"included":        {Filter{Someday: true}, []string{"api-2", "web-1", "api-1"}},
+		"all":             {Filter{AllStates: true}, []string{"api-3", "api-2", "web-1", "api-1"}},
+		"all but someday": {Filter{Status: parseMatch[model.Status](t, "!someday"), AllStates: true}, []string{"api-3", "web-1", "api-1"}},
+	} {
+		got, err := s.ListTickets(tc.f)
+		if err != nil || !slices.Equal(ids(got), tc.want) {
+			t.Errorf("%s: got %v, %v; want %v", name, ids(got), err, tc.want)
+		}
+	}
+	if _, err := s.AddDependency("web-1", "api-2"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.ListTickets(Filter{Blocked: true}); err != nil || !slices.Equal(ids(got), []string{"web-1"}) {
+		t.Errorf("a someday ticket doesn't block: got %v, %v", ids(got), err)
+	}
+}
+
+func TestStartingASubtaskRevivesASomedayTicket(t *testing.T) {
+	s := querySvc(t)
+	if _, _, err := s.AddSubtask("api-1", "step", 0); err != nil {
+		t.Fatal(err)
+	}
+	someday := model.StatusSomeday
+	if _, err := s.Patch("api-1", Patch{Status: &someday}); err != nil {
+		t.Fatal(err)
+	}
+	tk, err := s.SetSubtaskStatus("api-1", 1, model.SubtaskInProgress, false)
+	if err != nil || tk.Status != model.StatusInProgress {
+		t.Errorf("got %+v, %v", tk, err)
+	}
+}
+
 func TestListBlocked(t *testing.T) {
 	s := querySvc(t)
 	if _, err := s.AddDependency("api-1", "web-1"); err != nil {

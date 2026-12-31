@@ -18,11 +18,12 @@ const (
 	StatusReady      Status = "ready"       // described and broken into subtasks
 	StatusInProgress Status = "in-progress" // being worked on
 	StatusReview     Status = "review"      // PR(s) open
+	StatusSomeday    Status = "someday"     // open, but parked: ls hides it unless asked
 	StatusDone       Status = "done"
 	StatusCancelled  Status = "cancelled"
 )
 
-var Statuses = []Status{StatusTriage, StatusReady, StatusInProgress, StatusReview, StatusDone, StatusCancelled}
+var Statuses = []Status{StatusTriage, StatusReady, StatusInProgress, StatusReview, StatusSomeday, StatusDone, StatusCancelled}
 
 func (s Status) Valid() bool { return contains(Statuses, s) }
 

@@ -124,7 +124,7 @@ func (k *SortKey) UnmarshalText(text []byte) error {
 func (SortKey) Choices() []string { return Choices[SortKey]() }
 
 var statusOrder = []model.Status{model.StatusReview, model.StatusInProgress, model.StatusReady,
-	model.StatusTriage, model.StatusDone, model.StatusCancelled}
+	model.StatusTriage, model.StatusSomeday, model.StatusDone, model.StatusCancelled}
 
 func compareIn[T comparable](order []T, a, b T) int {
 	return cmp.Compare(slices.Index(order, a), slices.Index(order, b))
@@ -225,8 +225,8 @@ func GroupTickets(ts []*model.Ticket, by GroupKey) []TicketGroup {
 	return groups
 }
 
-// Filter picks and orders tickets. The zero value is every open ticket, by
-// priority.
+// Filter picks and orders tickets. The zero value is every open ticket that
+// isn't parked as someday, by priority.
 type Filter struct {
 	Project   Match[string]
 	Status    Match[model.Status]
@@ -235,7 +235,8 @@ type Filter struct {
 	Area      Match[string] // "general" matches tickets with no area
 	PR        Match[model.PRState]
 	Words     string // every word must appear, as in Find
-	AllStates bool   // include done/cancelled when Status names no value to include
+	AllStates bool   // include someday/done/cancelled when Status names no value to include
+	Someday   bool   // include someday, likewise
 	Ready     bool   // hide tickets blocked by open dependencies
 	Blocked   bool
 	Since     Age // updated within this long; 0: any
@@ -244,12 +245,21 @@ type Filter struct {
 	Reverse   bool
 }
 
+func (f Filter) hasStatus(s model.Status) bool {
+	if !f.Status.Has(s) {
+		return false
+	}
+	if f.AllStates || len(f.Status.Any) > 0 {
+		return true
+	}
+	return s.Open() && (f.Someday || s != model.StatusSomeday)
+}
+
 func (f Filter) has(t *model.Ticket, now time.Time) bool {
 	blocked := len(t.BlockedBy) > 0
 	idle := Age(now.Sub(t.Updated))
 	return f.Project.Has(t.Project) &&
-		f.Status.Has(t.Status) &&
-		(t.Status.Open() || f.AllStates || len(f.Status.Any) > 0) &&
+		f.hasStatus(t.Status) &&
 		f.Type.Has(t.Type) &&
 		f.Priority.Has(t.Priority) &&
 		f.Area.Has(t.AreaOf()) &&

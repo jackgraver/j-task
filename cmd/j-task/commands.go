@@ -34,7 +34,7 @@ type forceFlag struct {
 type scopeFlags struct {
 	Project service.Match[string] `flag:"p" value:"project,..." help:"only these projects"`
 	Here    bool                  `flag:"here" help:"only the project for the current directory"`
-	All     bool                  `flag:"all" help:"include done and cancelled"`
+	All     bool                  `flag:"all" help:"include someday, done and cancelled"`
 }
 
 func (o scopeFlags) filter(inv *invocation) (service.Filter, error) {
@@ -367,6 +367,7 @@ func cmdFind(inv *invocation, o *findOpts) error {
 	if err != nil {
 		return err
 	}
+	f.Someday = true
 	ts, err := inv.svc.Find(strings.Join(inv.Args, " "), f)
 	if err != nil {
 		return err

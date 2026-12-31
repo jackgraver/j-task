@@ -56,7 +56,7 @@ func TestCompletion(t *testing.T) {
 	newTickets(t)
 	const (
 		open     = "api-1 api-2 web-1"
-		statuses = "triage ready in-progress review done cancelled"
+		statuses = "triage ready in-progress review someday done cancelled"
 		types    = "feature bug improvement chore refactor research docs test agent-issue"
 		prs      = "https://x.test/pull/1 https://x.test/pull/2"
 	)

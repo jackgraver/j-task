@@ -540,7 +540,7 @@ func (s *Service) SetSubtaskStatus(id string, n int, status model.SubtaskStatus,
 			}
 		}
 		st.Status = status
-		if status == model.SubtaskInProgress && (t.Status == model.StatusTriage || t.Status == model.StatusReady) {
+		if status == model.SubtaskInProgress && (t.Status == model.StatusTriage || t.Status == model.StatusReady || t.Status == model.StatusSomeday) {
 			t.Status = model.StatusInProgress
 		}
 		return nil
