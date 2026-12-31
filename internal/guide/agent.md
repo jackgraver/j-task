@@ -144,7 +144,7 @@ write-up sets it.
     j-task unhold api-12
 
 - The order is computed; nobody sets it. First match wins: `critical` harm;
-  `review` or `in-progress` and updated in the last 7 days; `major` harm; the
+  `major` harm; `review` or `in-progress` and updated in the last 7 days; the
   user asked for it; `minor` harm; the rest. Ties go to tickets that unblock
   the most others, then the furthest along, then the last updated.
 - Blocked, held and `someday` tickets are left out; the last line counts the

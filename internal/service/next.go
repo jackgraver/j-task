@@ -10,7 +10,7 @@ import (
 )
 
 // Started work untouched for longer than this has stalled, and no longer goes
-// ahead of everything else.
+// ahead of work that isn't started.
 const startedStaysFresh = 7 * 24 * time.Hour
 
 // DefaultHold is how long a hold lasts when no length is given.
@@ -21,8 +21,8 @@ type nextRule int
 
 const (
 	ruleCritical nextRule = iota
-	ruleStarted
 	ruleMajor
+	ruleStarted
 	ruleAskedFor
 	ruleMinor
 	ruleRest
@@ -43,10 +43,10 @@ func ruleOf(t *model.Ticket, now time.Time) nextRule {
 		return ruleWaiting
 	case t.Harm == model.HarmCritical:
 		return ruleCritical
-	case started && now.Sub(t.Updated) <= startedStaysFresh:
-		return ruleStarted
 	case t.Harm == model.HarmMajor:
 		return ruleMajor
+	case started && now.Sub(t.Updated) <= startedStaysFresh:
+		return ruleStarted
 	case t.Source == model.SourceUser:
 		return ruleAskedFor
 	case t.Harm == model.HarmMinor:
