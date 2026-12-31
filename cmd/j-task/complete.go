@@ -112,7 +112,11 @@ func typedTicket(inv *invocation) (*model.Ticket, error) {
 	if len(inv.Args) == 0 {
 		return &model.Ticket{}, nil
 	}
-	return inv.svc.GetTicket(inv.Args[0])
+	id, err := inv.fullID(inv.Args[0])
+	if err != nil {
+		return nil, err
+	}
+	return inv.svc.GetTicket(id)
 }
 
 func subtaskNumbers(inv *invocation) ([]string, error) {
@@ -152,7 +156,11 @@ func newDependency(inv *invocation, w cli.Word) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	taken = slices.Concat(taken, inv.Args)
+	typed := slices.Clone(inv.Args)
+	if err := inv.expandIDs(typed); err != nil {
+		return nil, err
+	}
+	taken = slices.Concat(taken, typed)
 	ids, err := openTicket(inv, w)
 	return slices.DeleteFunc(ids, func(id string) bool { return slices.Contains(taken, id) }), err
 }
@@ -171,8 +179,11 @@ func projectNames(inv *invocation, _ cli.Word) ([]string, error) {
 func registeredAreas(inv *invocation, w cli.Word) ([]string, error) {
 	project := w.Given("p")
 	if inv.Command == "edit" && len(inv.Args) > 0 {
-		var err error
-		if project, _, err = model.ParseID(inv.Args[0]); err != nil {
+		id, err := inv.fullID(inv.Args[0])
+		if err != nil {
+			return nil, err
+		}
+		if project, _, err = model.ParseID(id); err != nil {
 			return nil, err
 		}
 	}

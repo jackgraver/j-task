@@ -224,3 +224,54 @@ func TestNextOutput(t *testing.T) {
 		t.Errorf("bad age: exit %d, %q", code, stderr)
 	}
 }
+
+func TestBareNumbersAreTheCurrentProjectsTickets(t *testing.T) {
+	newTickets(t) // the cwd is web's
+	runOK(t, "new", "five")
+	for _, tc := range []struct{ args, want string }{
+		{"show 1", "web-1  four"},
+		{"show api-1", "api-1  one"},
+		{"edit 1 --title renamed", "updated web-1"},
+		{"status 1 ready", "web-1 is now ready"},
+		{"hold 1", "web-1 is held"},
+		{"unhold 1", "web-1 is not held"},
+		{"sub add 1 7", "added web-1.1"},
+		{"sub ready 1", "web-1.1 7"},
+		{"sub start 1.1", "updated web-1.1"},
+		{"sub note 1.1 2", "updated web-1.1"},
+		{"sub step 1.1 3", "web-1.1 is now step"},
+		{"sub todo 1.1", "updated web-1.1"},
+		{"sub done 1.1", "updated web-1.1"},
+		{"dep add 1 2 api-2", "web-1 now depends on web-2\nweb-1 now depends on api-2"},
+		{"dep rm 1 2", "web-1 no longer depends on web-2"},
+		{"pr add 1 https://x.test/pull/9 --sub 1.1", "linked PR to web-1"},
+		{"pr state 1 https://x.test/pull/9 merged", "PR of web-1 is now merged"},
+		{"pr rm 1 https://x.test/pull/9", "unlinked PR from web-1"},
+	} {
+		if out := runOK(t, strings.Fields(tc.args)...); !strings.Contains(out, tc.want) {
+			t.Errorf("%q: got %q, want %q", tc.args, out, tc.want)
+		}
+	}
+	if notes := show(t, "web-1").Subtasks[0].Notes; notes != "2" {
+		t.Errorf("only the id should be expanded: note %q", notes)
+	}
+}
+
+func TestBareNumbersThatAreRefused(t *testing.T) {
+	newTickets(t)
+	runOK(t, "sub", "add", "web-1", "a")
+	refuse := func(args, want string) {
+		t.Helper()
+		if _, stderr, code := run(t, strings.Fields(args)...); code == 0 || !strings.Contains(stderr, want) {
+			t.Errorf("%q: exit %d, stderr %q; want %q", args, code, stderr, want)
+		}
+	}
+	refuse("show 99", "ticket web-99")
+	refuse("rm 1", `invalid ticket id "1"`)
+	refuse("sub rm 1.1", `invalid ticket id "1"`)
+	t.Chdir(t.TempDir())
+	refuse("show 1", `can't tell which project "1" is in: use the full id, like api-1`)
+	if len(show(t, "web-1").Subtasks) != 1 {
+		t.Error("sub rm with a bare number deleted the subtask")
+	}
+}
